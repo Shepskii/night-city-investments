@@ -100,9 +100,14 @@ export const EmployerService = {
       const plan = planJobOpenings({ dice: { companies: count, openings, levels }, companies, employers });
       const made = plan.picks.reduce((n, pick) => n + pick.openings.length, 0);
       if (!made) return { ok: false, reason: 'no-openings' };
-      for (const { employerId, roles } of plan.add) {
-        const e = EmployerRepository.get(employerId);
-        updateEmployer(e, { roles: { ...e.roles, ...roles } });
+      // Rolling again: the rolled openings no one took up make way first, then the new ones go in.
+      for (const id of plan.removeEmployers) await this._drop(id);
+      const gone = Object.fromEntries(plan.removeRoles.map((r) => [r.employerId, r.posts]));
+      const added = Object.fromEntries(plan.add.map((a) => [a.employerId, a.roles]));
+      for (const id of new Set([...Object.keys(gone), ...Object.keys(added)])) {
+        const e = EmployerRepository.get(id);
+        const kept = Object.fromEntries(Object.entries(e.roles).filter(([post]) => !gone[id]?.includes(post)));
+        updateEmployer(e, { roles: { ...kept, ...added[id] } });
         await this._commit(e);
       }
       for (const fresh of plan.create) {
@@ -112,6 +117,16 @@ export const EmployerService = {
       await this._openingsCard(plan);
       return { ok: true, openings: made };
     });
+  },
+
+  /** Take an employer away: off the board, and off the sheets of those it employed. */
+  async _drop(id) {
+    const e = EmployerRepository.get(id);
+    if (!e) return;
+    await EmployerRepository.remove(id);
+    Hooks.callAll(HOOKS.BUSINESSES_CHANGED, { employerId: id });
+    await this._sync(e, true);
+    await JobService.publish();
   },
 
   /** `n` dice of `faces` sides, rolled with Foundry's dice. */
@@ -141,10 +156,7 @@ export const EmployerService = {
       const e = EmployerRepository.get(id);
       if (!e) return { ok: false, reason: 'no-employer' };
       const wealth = Object.fromEntries(e.staff.filter((s) => s.status === 'active').map((s) => [s.actorId, s.wage]));
-      await EmployerRepository.remove(id);
-      Hooks.callAll(HOOKS.BUSINESSES_CHANGED, { employerId: id });
-      await this._sync(e, true);
-      await JobService.publish();
+      await this._drop(id);
       await BusinessService._pay(wealth);
       for (const [actorId, paid] of Object.entries(wealth)) await this._mailSacked(e, actorId, paid);
       return { ok: true };

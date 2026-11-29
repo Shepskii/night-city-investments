@@ -147,3 +147,49 @@ test('with no listed company to roll for, the GM is told so and nothing changes'
     MARKET.push(...saved);
   }
 });
+
+test('Nova is hired into a rolled Senior opening; a second roll keeps her role and replaces the empty ones', async () => {
+  const bio = () => S.EmployerRepository.all().find((e) => e.companyId === 'BIO');
+  const ara = () => S.EmployerRepository.all().find((e) => e.companyId === 'ARA');
+  const araRolled = Object.keys(ara().roles).find((post) => ara().roles[post].rolled);
+  const bioEmpty = Object.keys(bio().roles).find((post) => post !== 'floor');
+  assert.equal((await S.EmployerService.offer(bio().id, nova.id, 'floor')).ok, true);
+  await S.BusinessClient.submit(nova, 'acceptJob', { businessId: bio().id });
+  await S.BusinessService.processActor(nova);
+  assert.equal(receipt(nova).ok, true, receipt(nova).reason);
+  const bioId = bio().id;
+
+  chats.length = 0;
+  // A 1 for companies, a 1 on its d4 and a 1 for the level: one Junior opening at the first company, Biotechnica.
+  dice = { 6: [1, 1], 4: [1] };
+  const random = Math.random;
+  Math.random = () => 0;
+  let done;
+  try {
+    done = await S.EmployerService.rollOpenings();
+  } finally {
+    Math.random = random;
+  }
+  assert.equal(done.ok, true, done.reason);
+
+  assert.equal(bio().id, bioId, 'the same employer');
+  assert.deepEqual(bio().roles.floor, { count: 1, wage: 225, level: 'senior', dv: 21, rolled: true }, 'Nova\'s role stays');
+  assert.deepEqual(bio().staff.map((s) => [s.actorId, s.post, s.status]), [[nova.id, 'floor', 'active']]);
+  assert.equal(nova.getFlag('night-city-investments', 'jobs')?.[0]?.some((j) => j.businessId === bioId), true, 'still on her sheet');
+  assert.equal(bioEmpty in bio().roles && bio().roles[bioEmpty].level === 'senior', false, 'the empty Senior opening is gone');
+  assert.deepEqual(Object.values(bio().roles).filter((r) => r.level === 'junior').length, 1, 'a new Junior opening');
+  assert.equal(araRolled in ara().roles, false, 'Arasaka\'s empty opening is gone');
+  assert.deepEqual(Object.keys(ara().roles), ['security'], 'the GM\'s own role stays');
+  assert.equal(chats.length, 1, 'a card for the new roll');
+});
+
+test('the confirm before a roll says it replaces the rolled openings no one has taken up, and keeps the rest', async () => {
+  const { actions } = await import('../scripts/ui/GMConsole/tabs/jobMarket.js');
+  let asked = '';
+  globalThis.foundry.applications.api.DialogV2 = { confirm: async ({ content }) => { asked = content; return false; } };
+  const before = JSON.stringify(S.EmployerRepository.all());
+  await actions.businessCorpRollOpenings.call({ render() {} });
+  assert.match(text(asked), /replaces the rolled openings no one holds or has applied for/);
+  assert.match(text(asked), /Filled roles and roles you set up yourself stay/);
+  assert.equal(JSON.stringify(S.EmployerRepository.all()), before, 'turned down, nothing changes');
+});

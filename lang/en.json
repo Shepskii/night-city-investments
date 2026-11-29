@@ -3238,8 +3238,8 @@
         "Promoted": "promoted {n}x",
         "NoCompanies": "Every market company has jobs set up already, or there are none.",
         "Roll": "Roll for job openings",
-        "RollHint": "A d6 picks that many listed market companies, and each gets a d4 of job openings on different posts, at a level from a d6 (1-3 Junior, 4-5 Intermediate, 6 Senior) that sets its DV and wage. A company that already hires keeps its roles and gets openings only on posts it doesn't have.",
-        "RollConfirm": "Roll for job openings at listed market companies? They go on the job board at once, and you get a whispered card with the dice.",
+        "RollHint": "A d6 picks that many listed market companies, and each gets a d4 of job openings on different posts, at a level from a d6 (1-3 Junior, 4-5 Intermediate, 6 Senior) that sets its DV and wage. A company that already hires keeps its roles and gets openings only on posts it doesn't have. Rolling again replaces the rolled openings no one has taken up.",
+        "RollConfirm": "Roll for job openings at listed market companies? A roll replaces the rolled openings no one holds or has applied for, and removes a rolled company's jobs once none are left. Filled roles and roles you set up yourself stay. The new openings go on the job board at once, and you get a whispered card with the dice.",
         "RollCard": {
           "Title": "Roll for job openings",
           "Companies": "Companies (d6: {d6})",
