@@ -81,7 +81,8 @@ Or unzip a release into `Data/modules/night-city-investments`. Then enable **Nig
 
 ### Jobs
 - **NPC companies.** The GM can create businesses that NPCs own and run, on the same weekly loop as players' businesses. Players can look into who owns them.
-- **A job board.** Characters apply for posts at NPC companies and market corporations such as Biotechnica, with a skill roll setting the wage, or take a job the GM offers.
+- **A job board.** Characters apply for posts at NPC companies and market corporations such as Biotechnica, with a skill roll setting the wage, or take a job the GM offers. Players never see a job roll's DV.
+- **Job openings at a roll.** One GM button fills the board with openings at market corporations: a d6 for how many companies, a d4 for how many openings each, and each opening Junior, Intermediate or Senior, with its own DV and pay. Rolling again replaces the openings nobody has taken.
 - **A weekly shift.** One shift a week, at any of a character's jobs, earns a bonus and raises their performance. A missed week lowers it, and poor performance brings a warning and then the sack, while good performance brings a promotion. Wages come by payslip.
 
 ### Fronts
