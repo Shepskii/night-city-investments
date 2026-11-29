@@ -37,6 +37,7 @@ test('the board shows roles with places free, with the kind\'s skills', () => {
   assert.equal(entry.ticker, 'ARA');
   assert.deepEqual(entry.roles.map((r) => [r.post, r.level, r.wage]), [['security', 'senior', 400], ['sales', 'junior', 300]]);
   assert.ok(entry.roles[0].uses.length);
+  assert.equal(JSON.stringify(entry).includes('"dv"'), false, 'no DV: only the GM\'s side knows it');
   updateEmployer(e, { open: false });
   assert.equal(employerBoardEntry(e), null, 'not hiring');
 });
@@ -154,7 +155,8 @@ test('Your jobs gets the shape a business job has, with the shift', () => {
   assert.equal(job.businessId, 'emp_ara');
   assert.equal(job.corp, true);
   assert.equal(job.boss.band, 'reliable');
-  assert.equal(job.boss.dv, 21, 'the Senior role\'s DV');
+  assert.equal(job.boss.level, 'senior', 'the shift window names the level');
+  assert.equal(JSON.stringify(job).includes('"dv"'), false, 'and the sheet carries no DV');
   assert.ok(job.boss.uses.length);
   workEmployerShift(e, 'pc1', 'narrow');
   assert.equal(employerJob(e, staff).boss.done, 'narrow');
@@ -204,7 +206,6 @@ test('an application and a shift are checked against the role\'s own DV', () => 
   assert.equal(canShiftEmployer(e, 'pc2').dv, 12);
   updateEmployer(e, { roles: { security: e.roles.security, sales: { ...e.roles.sales, dv: 15 } } });
   assert.equal(canShiftEmployer(e, 'pc2').dv, 15, 'the GM\'s change reaches those in it');
-  assert.equal(employerJob(e, e.staff[0]).boss.dv, 15);
 });
 
 test('a rolled opening is marked, and keeps its mark through the GM\'s changes', () => {

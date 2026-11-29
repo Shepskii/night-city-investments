@@ -113,11 +113,11 @@ export const employerUses = (e, post, p = BUSINESS_DEFAULTS) => postUses(post, A
 /** The DV a post here is applied for and worked against: its role's. */
 export const roleDv = (e, post, p = BUSINESS_DEFAULTS) => e.roles[post]?.dv ?? p.npc.corp.dv;
 
-/** The roles with a place free. */
+/** The roles with a place free, as players may see them: the level, not the DV (the GM's side checks it). */
 export function employerRoles(e, p = BUSINESS_DEFAULTS) {
   if (!e.open) return [];
   return Object.entries(e.roles).filter(([post, r]) => taken(e, post) < r.count)
-    .map(([post, r]) => ({ post, level: r.level, dv: r.dv, wage: r.wage, uses: employerUses(e, post, p) })).filter((r) => r.uses.length);
+    .map(([post, r]) => ({ post, level: r.level, wage: r.wage, uses: employerUses(e, post, p) })).filter((r) => r.uses.length);
 }
 
 /** What the job board shows of it, in the shape of an NPC company's entry. */
@@ -257,7 +257,7 @@ export function employerJob(e, staff, p = BUSINESS_DEFAULTS) {
   return {
     businessId: e.id, businessName: e.name, ticker: e.ticker, corp: true, archetype: e.archetype, stage: 2,
     staffId: staff.id, post: staff.post, status: staff.status, wage: staff.wage, hiredDay: staff.hiredDay ?? null, owed: 0, overtime: 0, asks: [],
-    ...(staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff, p), p), warned: !!staff.warned, done: e.period.shifts[staff.actorId] ?? null, dv: roleDv(e, staff.post, p), uses: employerUses(e, staff.post, p) } } : {}),
+    ...(staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff, p), p), warned: !!staff.warned, done: e.period.shifts[staff.actorId] ?? null, level: e.roles[staff.post]?.level ?? null, uses: employerUses(e, staff.post, p) } } : {}),
   };
 }
 

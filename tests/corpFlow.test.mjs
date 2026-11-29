@@ -21,7 +21,7 @@ nova.items = [{ type: 'skill', name: 'Paramedic', system: { level: 5, stat: 'tec
 const users = [{ id: 'u_nova', isGM: false }, { id: 'gm1', isGM: true }];
 game.users = Object.assign(users, { activeGM: users[1], get: (id) => users.find((u) => u.id === id) });
 for (const actor of env.actors) actor.testUserPermission = (user) => user.isGM || user.id === 'gm1' || user.id === 'u_nova';
-installFakeChat();
+const { chats } = installFakeChat();
 let nextId = 0;
 globalThis.foundry.utils.randomID = () => `cf${String(++nextId).padStart(14, '0')}`;
 globalThis.foundry.applications = { api: { ApplicationV2: class {}, HandlebarsApplicationMixin: (Base) => Base } };
@@ -67,10 +67,10 @@ const send = async (actor, type, payload) => {
 const receipt = (actor) => actor.getFlag('night-city-investments', 'businessReceipts')?.[0]?.results.at(-1);
 const employer = () => S.EmployerRepository.all()[0];
 const paramedic = { kind: 'skill', skill: 'Paramedic', stat: 'tech' };
-/** A roll on Nova's own client, then the request that carries it. The client's DV is only what the card shows. */
+/** A roll on Nova's own client, then the request that carries it. Her client knows no DV: the GM's side checks it. */
 const rolled = async (type, payload, roll) => {
   dice = [roll];
-  const { messageId } = await S.SkillAdapter.leverCheck(nova, { dv: employer().roles.floor.dv, title: 'Test', use: paramedic, levers: {} });
+  const { messageId } = await S.SkillAdapter.leverCheck(nova, { dv: null, title: 'Test', use: paramedic, levers: {} });
   await send(nova, type, { ...payload, use: paramedic, rollId: messageId });
   return receipt(nova);
 };
@@ -108,7 +108,10 @@ test('the GM\'s side checks an application against the role\'s DV: Nova\'s 18 fa
   dice = [6];
   await applyJob(nova, employer().id, 'floor');
   await S.BusinessService.processActor(nova);
-  assert.match(asked, /DV 21/, 'the window rolls against the role\'s DV');
+  assert.doesNotMatch(asked, /DV/, 'the window shows no DV');
+  assert.match(text(asked), /A roll to get this Senior job/, 'it names the level');
+  assert.doesNotMatch(chats.at(-1).content, /DV/, 'nor does the card');
+  assert.match(text(chats.at(-1).content), /= 18 /, 'the card shows the total');
   const r = receipt(nova);
   assert.equal(r.ok, true, r.reason);
   assert.equal(S.JobService.waiting().length, 0, 'Paramedic 12 and a 6 is 18, short of DV 21: refused at once');
@@ -146,9 +149,19 @@ test('Nova applies with Paramedic, waits on Pending, and is hired', async () => 
 });
 
 test('one shift a week, refused before any dice the second time', async () => {
-  const r = await rolled('shiftRoll', { companyId: employer().id }, 8);
+  // Nova works it from Your jobs: no DV in the window or on the card, and the level named.
+  const { workShift } = await import('../scripts/ui/workShift.js');
+  let asked = '';
+  globalThis.foundry.applications.api.DialogV2 = { prompt: async ({ content }) => { asked = content; return { use: paramedic, luck: 0 }; } };
+  dice = [8];
+  await workShift(nova, employer().id);
+  await S.BusinessService.processActor(nova);
+  assert.doesNotMatch(asked, /DV/);
+  assert.match(text(asked), /A roll to work the shift at your Junior job/);
+  assert.doesNotMatch(chats.at(-1).content, /DV/);
+  const r = receipt(nova);
   assert.equal(r.ok, true, r.reason);
-  assert.equal(S.jobsOf(nova)[0].boss.done, 'strong');
+  assert.equal(S.jobsOf(nova)[0].boss.done, 'strong', 'Paramedic 12 and an 8 is 20, checked against the Junior role\'s DV 13');
   const again = await rolled('shiftRoll', { companyId: employer().id }, 8);
   assert.equal(again.reason, 'shift-done');
 });

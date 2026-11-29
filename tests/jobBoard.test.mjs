@@ -36,7 +36,7 @@ test('a role says what skills it takes and a rough wage', () => {
 test('what players are shown', () => {
   const entry = boardEntry(company(), 'Mr Hands');
   assert.equal(entry.owner, 'Mr Hands');
-  assert.equal(entry.dv, 15);
+  assert.equal(JSON.stringify(entry).includes('"dv"'), false, 'no DV: only the GM\'s side knows it');
   assert.equal('till' in entry, false);
   assert.equal(boardEntry(company({ stage: 0 }), 'x'), null);
 });

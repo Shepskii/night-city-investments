@@ -197,7 +197,7 @@ test('every word is there', () => {
   const lang = JSON.parse(readFileSync(new URL('../lang/en.json', import.meta.url))).NCI;
   for (const [, band] of R.bands) assert.ok(lang.Jobs.Standing[band], band);
   for (const k of ['shift-done', 'no-promotion']) assert.ok(lang.Business.Reason[k], k);
-  for (const k of ['Work', 'ShiftTitle', 'ShiftHint', 'ShiftDone', 'StandingLine', 'Warned', 'WarnedMail', 'Sacked', 'Promoted', 'Promote', 'NotNow', 'JobSubject']) assert.ok(lang.Jobs[k], k);
+  for (const k of ['Work', 'ShiftTitle', 'WorkHint', 'WorkHintLevel', 'ShiftDone', 'StandingLine', 'Warned', 'WarnedMail', 'Sacked', 'Promoted', 'Promote', 'NotNow', 'JobSubject']) assert.ok(lang.Jobs[k], k);
   assert.ok(lang.Jobs.Payslip.Bonus);
   assert.ok(lang.Jobs.NoJobs && lang.Business.Tab.jobs, 'the Jobs tab');
   assert.ok(lang.Business.Done.shiftRoll);
