@@ -27,3 +27,21 @@ _Avoid_: Loot, file
 **Traced**:
 A NET run's outcome when the target notices it, raising the runner's Heat.
 _Avoid_: Caught, detected
+
+## Jobs
+
+**Employer**:
+A market company's hiring record: the roles it offers player characters, and who holds them. One per company, with no cash behind it.
+_Avoid_: Corp job, corporation business
+
+**Job opening**:
+A place free in a role, shown to players on the Jobs tab of the market window.
+_Avoid_: Vacancy, opening slot, job listing
+
+**Level**:
+How senior a role is: **Junior**, **Intermediate** or **Senior**. It sets the role's DV and the wage it starts from.
+_Avoid_: Beginner, tier, rank, grade
+
+**Rolled opening**:
+A job opening made by the GM's **Roll for job openings**, as opposed to one the GM set up by hand. A new roll replaces rolled openings that nobody has filled.
+_Avoid_: Random job, generated job
