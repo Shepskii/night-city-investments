@@ -15,13 +15,15 @@ export async function workShift(actor, businessId) {
   const job = jobs.find((j) => j.businessId === businessId);
   if (!job?.boss) return ui.notifications.warn(L('NCI.Business.Reason.job-closed'));
   if (jobs.some((j) => j.boss?.done)) return ui.notifications.warn(L('NCI.Business.Reason.shift-done'));
-  const { uses, dv } = job.boss;
+  const { uses, level } = job.boss;
   const luckMax = Math.min(MAX_LUCK_PER_ROLL, SkillAdapter.luck(actor));
   const title = L('NCI.Jobs.ShiftTitle', { name: job.businessName });
+  // No DV: a market company's role names its level, and the GM's side checks the roll against the true DV.
+  const hint = level ? L('NCI.Jobs.WorkHintLevel', { level: L(`NCI.Jobs.Level.${level}`) }) : L('NCI.Jobs.WorkHint');
   const picked = await foundry.applications.api.DialogV2.prompt({
     window: { title },
     position: { width: 420 },
-    content: `<p>${L('NCI.Jobs.ShiftHint', { dv })}</p>`
+    content: `<p>${hint}</p>`
       + `<label>${L('NCI.Ownership.Skill')} <select name="use">${uses.map((u, i) => `<option value="${i}">${u.skill ?? u.ability}</option>`).join('')}</select></label>`
       + `<label>${L('NCI.Ownership.LuckLeft', { n: SkillAdapter.luck(actor) })} <input type="number" name="luck" min="0" max="${luckMax}" step="1" value="0" ${luckMax ? '' : 'disabled'}></label>`,
     ok: {
@@ -31,7 +33,8 @@ export async function workShift(actor, businessId) {
     rejectClose: false,
   });
   if (!picked?.use) return null;
-  const { messageId } = await SkillAdapter.leverCheck(actor, { dv, title, use: picked.use, levers: { luck: picked.luck } });
+  // A hidden DV: the card shows the roll and its total only.
+  const { messageId } = await SkillAdapter.leverCheck(actor, { dv: null, title, use: picked.use, levers: { luck: picked.luck } });
   if (!messageId) return null;
   return BusinessClient.submit(actor, 'shiftRoll', { companyId: businessId, use: picked.use, rollId: messageId });
 }

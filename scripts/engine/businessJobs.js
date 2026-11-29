@@ -5,7 +5,7 @@
  *              roll is refused there and then, as there is nothing to approve. Pure.
  */
 
-import { BUSINESS_DEFAULTS, POSTS, POST_IDS, stageDv, ARCHETYPES } from './businessConfig.js';
+import { BUSINESS_DEFAULTS, POSTS, POST_IDS, ARCHETYPES } from './businessConfig.js';
 import { fail, addLedger, clamp } from './businessRecord.js';
 import { bandPassed } from './rolls.js';
 import { activeStaff, answerJob, enactFire, enactHire, postOpen, postRate, postUses, wageOf } from './businessStaff.js';
@@ -28,7 +28,8 @@ export function openRoles(b, p = BUSINESS_DEFAULTS) {
 /** What the job board shows of a company, for players, who can't read its record. */
 export function boardEntry(b, ownerName, p = BUSINESS_DEFAULTS) {
   const roles = openRoles(b, p);
-  return roles.length ? { businessId: b.id, name: b.name, archetype: b.archetype, stage: b.stage, owner: ownerName, location: b.location ?? '', dv: stageDv(b.stage, p), roles } : null;
+  // No DV: players don't see how hard a job is to get (the GM's side checks it).
+  return roles.length ? { businessId: b.id, name: b.name, archetype: b.archetype, stage: b.stage, owner: ownerName, location: b.location ?? '', roles } : null;
 }
 
 /** Whether this character may apply for this role now. */

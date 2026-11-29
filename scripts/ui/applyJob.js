@@ -52,14 +52,14 @@ export async function applyJob(actor, businessId, post) {
   if (!role) return ui.notifications.warn(L('NCI.Business.Reason.job-closed'));
   const reason = blocked(data, businessId, actor.id);
   if (reason) return ui.notifications.warn(L(`NCI.Business.Reason.${reason}`));
-  // A market company's role has its own DV; an NPC's company has one for every role, by its stage.
-  const dv = role.dv ?? company.dv;
   const luckMax = Math.min(MAX_LUCK_PER_ROLL, SkillAdapter.luck(actor));
   const title = L('NCI.Jobs.Title', { post: L(`NCI.Staff.Post.${post}`), name: company.name });
+  // No DV: a market company's role names its level, and the GM's side checks the roll against the true DV.
+  const hint = role.level ? L('NCI.Jobs.ApplyHintLevel', { level: L(`NCI.Jobs.Level.${role.level}`) }) : L('NCI.Jobs.ApplyHint');
   const picked = await foundry.applications.api.DialogV2.prompt({
     window: { title },
     position: { width: 420 },
-    content: `<p>${L('NCI.Jobs.Hint', { dv })}</p>`
+    content: `<p>${hint}</p>`
       + `<label>${L('NCI.Ownership.Skill')} <select name="use">${role.uses.map((u, i) => `<option value="${i}">${u.skill ?? u.ability}</option>`).join('')}</select></label>`
       + `<label>${L('NCI.Ownership.LuckLeft', { n: SkillAdapter.luck(actor) })} <input type="number" name="luck" min="0" max="${luckMax}" step="1" value="0" ${luckMax ? '' : 'disabled'}></label>`,
     ok: {
@@ -69,7 +69,8 @@ export async function applyJob(actor, businessId, post) {
     rejectClose: false,
   });
   if (!picked?.use) return null;
-  const { messageId } = await SkillAdapter.leverCheck(actor, { dv, title, use: picked.use, levers: { luck: picked.luck } });
+  // A hidden DV: the card shows the roll and its total only.
+  const { messageId } = await SkillAdapter.leverCheck(actor, { dv: null, title, use: picked.use, levers: { luck: picked.luck } });
   if (!messageId) return null;
   return BusinessClient.submit(actor, 'jobApply', { companyId: businessId, post, use: picked.use, rollId: messageId });
 }

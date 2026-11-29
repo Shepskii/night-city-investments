@@ -18,7 +18,7 @@ import { ProductionCatalog } from '../data/ProductionCatalog.js';
 import {
   applyBusinessRequest, advanceBusiness, approveBusiness, rejectBusiness, markLeaving, rollSpec, dayIndex, ROLL_REQUESTS, PROCESSED_CAP,
   applyBusinessGig, planBusinessGig, itemGear, isOfficer, limitLeft, approveBusinessCharter, rejectBusinessCharter, diligenceView,
-  takeEventMail, eventSender, eventAnswer, dropIllegalLine, raiseStockQuery, settleStockQuery, STAFF_USES, useKey, refreshStaffBases, answerJob, answerNpcPartner, answerNpcInvestor, setPartnerTitle, approvePress, spikePress, runPress, createNpcCompany, setNpcRun, cleanTicker, bossBand, standingOf, shiftUses, stageDv, normalizeBusiness, traitOf, proposalOutcome, asksFor, EVENTS, markElsewhere, BUSINESS_DEFAULTS, refreshTeams, approveBusinessListing, rejectBusinessListing,
+  takeEventMail, eventSender, eventAnswer, dropIllegalLine, raiseStockQuery, settleStockQuery, STAFF_USES, useKey, refreshStaffBases, answerJob, answerNpcPartner, answerNpcInvestor, setPartnerTitle, approvePress, spikePress, runPress, createNpcCompany, setNpcRun, cleanTicker, bossBand, standingOf, shiftUses, normalizeBusiness, traitOf, proposalOutcome, asksFor, EVENTS, markElsewhere, BUSINESS_DEFAULTS, refreshTeams, approveBusinessListing, rejectBusinessListing,
   isListed, listingCompany, scheduleListing, completeListing, syncListedHolders, heldQty, timeOf, earningsTarget, earningsAmount, makeImpact, payListedDividend,
   reviewListing, clearReview, delistCompany, isEmployerId,
   buybackDay, settleOffering, dailySellCap, ipoDemand, allocationRatio, settleIpoOrders, normalizePortfolio,
@@ -1277,8 +1277,8 @@ class BusinessServiceImpl {
         overtime: business.period?.pcOvertime?.[actor.id] ?? 0,
         // The rolls a partner asked of them (E3), with what their roll dialog needs, since they cannot read the business.
         asks: this._asksFor(business, staff, actor),
-        // At an NPC's company (N3): the band of their standing, a warning, this week's shift, and what it needs.
-        ...(business.npcRun && staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff)), warned: !!staff.warned, done: business.period?.shifts?.[actor.id] ?? null, dv: stageDv(business.stage), uses: shiftUses(business, staff) } } : {}),
+        // At an NPC's company (N3): the band of their standing, a warning, this week's shift, and what it needs (no DV: the GM's side checks it).
+        ...(business.npcRun && staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff)), warned: !!staff.warned, done: business.period?.shifts?.[actor.id] ?? null, uses: shiftUses(business, staff) } } : {}),
       }] : kept;
       if (JSON.stringify(jobs) !== JSON.stringify(jobsOf(actor))) await actor.setFlag(MODULE_ID, FLAGS.JOBS, [jobs]);
     }
