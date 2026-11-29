@@ -30,7 +30,7 @@
       {{#each jobBoard}}
       <tr>
         <td><strong>{{name}}</strong>{{#if ticker}} <span class="nci-muted">({{ticker}})</span>{{/if}} <span class="nci-muted">{{archetype}}{{#if location}} &middot; {{location}}{{/if}}</span>
-          <div class="nci-muted">{{postName}} &middot; {{localize "NCI.Jobs.About" wage=wage}}</div></td>
+          <div class="nci-muted">{{roleName}} &middot; {{localize "NCI.Jobs.About" wage=wage}}</div></td>
         <td class="nci-rowbtns">{{#if blocked}}<span class="nci-muted">{{blocked}}</span>{{else}}<button type="button" class="nci-labelled" data-action="applyJob" data-id="{{businessId}}" data-post="{{post}}"><i class="fas fa-briefcase"></i> {{localize "NCI.Jobs.Apply"}}</button>{{/if}}</td>
       </tr>
       {{/each}}

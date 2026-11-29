@@ -20,16 +20,20 @@ function corpReport(done) {
   return ui.notifications.warn(game.i18n.has(key) ? L(key) : L('NCI.GMConsole.ActionFailed'));
 }
 
-/** The kind, DV, place, hiring and roles, from the form block around the button. */
+/** The kind, place, hiring and roles (each with its level and DV), from the form block around the button. */
 function corpFields(target) {
   const box = target.closest('.nci-form');
   const read = (name) => box?.querySelector(`[name="${name}"]`);
   return {
     archetype: read('corpKind')?.value,
-    dv: Number(read('corpDv')?.value),
     location: read('corpLocation')?.value ?? '',
     ...(read('corpOpen') ? { open: read('corpOpen').checked } : {}),
-    roles: Object.fromEntries(BUSINESS_DEFAULTS.npc.corp.posts.map((post) => [post, { count: Number(read(`corpCount_${post}`)?.value) || 0, wage: Number(read(`corpWage_${post}`)?.value) || 0 }])),
+    roles: Object.fromEntries(BUSINESS_DEFAULTS.npc.corp.posts.map((post) => [post, {
+      count: Number(read(`corpCount_${post}`)?.value) || 0,
+      wage: Number(read(`corpWage_${post}`)?.value) || 0,
+      level: read(`corpLevel_${post}`)?.value,
+      dv: Number(read(`corpRoleDv_${post}`)?.value) || undefined,
+    }])),
   };
 }
 
@@ -70,13 +74,30 @@ export const actions = {
   businessCorpDismiss: onCorpDismiss,
 };
 
-/** The roles grid: every post a corporation can offer, with what is set, or a suggested wage for a new one. */
-const corpRoles = (roles = null) => BUSINESS_DEFAULTS.npc.corp.posts.map((post) => ({
-  post,
-  label: L(`NCI.Staff.Post.${post}`),
-  count: roles?.[post]?.count ?? 0,
-  wage: roles?.[post]?.wage ?? postRate(post, BUSINESS_DEFAULTS.npc.jobs.guideBase, 2),
-}));
+/** Choosing a role's level puts its DV in the role's DV field, for the GM to change if they like. */
+export function onRender(app, root) {
+  for (const select of root.querySelectorAll('select[name^="corpLevel_"]')) {
+    select.addEventListener('change', (event) => {
+      const field = select.closest('tr')?.querySelector('input[name^="corpRoleDv_"]');
+      const level = BUSINESS_DEFAULTS.npc.corp.levels[event.target.value];
+      if (field && level) field.value = level.dv;
+    });
+  }
+}
+
+/** The roles grid: every post a corporation can offer, with what is set, or a suggested wage, level and DV for a new one. */
+const corpRoles = (roles = null) => BUSINESS_DEFAULTS.npc.corp.posts.map((post) => {
+  const { levels, level: fallback } = BUSINESS_DEFAULTS.npc.corp;
+  const level = roles?.[post]?.level ?? fallback;
+  return {
+    post,
+    label: L(`NCI.Staff.Post.${post}`),
+    count: roles?.[post]?.count ?? 0,
+    wage: roles?.[post]?.wage ?? postRate(post, BUSINESS_DEFAULTS.npc.jobs.guideBase, 2),
+    levels: Object.keys(levels).map((value) => ({ value, label: L(`NCI.Jobs.Level.${value}`), selected: value === level })),
+    dv: roles?.[post]?.dv ?? levels[level].dv,
+  };
+});
 
 /** Market corporations' jobs (N4): the new employer form, and each employer with its staff. */
 function corpContext() {
@@ -85,7 +106,7 @@ function corpContext() {
   const employers = EmployerService.all().map((e) => {
     const taken = new Set(e.staff.map((s) => s.actorId));
     return {
-      id: e.id, name: e.name, ticker: e.ticker, dv: e.dv, location: e.location, open: e.open,
+      id: e.id, name: e.name, ticker: e.ticker, location: e.location, open: e.open,
       kindName: L(`NCI.Business.Archetype.${e.archetype}.Name`),
       kinds: kinds(e.archetype),
       gone: !CompanyRepository.get(e.companyId),
@@ -107,7 +128,6 @@ function corpContext() {
   return {
     companies: CompanyRepository.all({ includeUnlisted: true }).filter((c) => !EmployerService.hasEmployer(c.id)).map((c) => ({ value: c.id, label: `${c.ticker} \u2014 ${c.name}` })),
     kinds: kinds('security'),
-    dv: BUSINESS_DEFAULTS.npc.corp.dv,
     form: { roles: corpRoles() },
     employers,
   };

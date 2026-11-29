@@ -58,12 +58,12 @@ export const EmployerService = {
 
   // ── The GM ─────────────────────────────────────────────────────────────────
 
-  create({ companyId, archetype, dv, location, roles }) {
+  create({ companyId, archetype, location, roles }) {
     return gmOnly(async () => {
       const company = CompanyRepository.get(companyId);
       if (!company) return { ok: false, reason: 'no-company' };
       if (EmployerRepository.forCompany(companyId)) return { ok: false, reason: 'employer-exists' };
-      const made = createEmployer({ id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, companyId, name: company.name, ticker: company.ticker, archetype, dv, location, roles, day: day() });
+      const made = createEmployer({ id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, companyId, name: company.name, ticker: company.ticker, archetype, location, roles, day: day() });
       if (!made.ok) return made;
       await this._commit(made.employer);
       return { ok: true, employer: made.employer };
@@ -164,7 +164,7 @@ export const EmployerService = {
     if (!open.ok) return open;
     const use = employerUses(e, request.post).find((u) => useKey(u) === useKey(request.use ?? {})) ?? null;
     if (!use) return { ok: false, reason: 'bad-use' };
-    const check = await SkillAdapter.verifyLevers(actor, request, { dv: e.dv, use });
+    const check = await SkillAdapter.verifyLevers(actor, request, { dv: open.dv, use });
     if (!check.ok) return check;
     const { band } = check.result;
     const made = recordApplication(e, { id: foundry.utils.randomID(10), actorId: actor.id, name: actor.name, post: request.post, band, day: today });
@@ -187,7 +187,7 @@ export const EmployerService = {
     if (JobService.shiftWorked(actor.id, e.id)) return { ok: false, reason: 'shift-done' };
     const use = employerUses(e, can.staff.post).find((u) => useKey(u) === useKey(request.use ?? {})) ?? null;
     if (!use) return { ok: false, reason: 'bad-use' };
-    const check = await SkillAdapter.verifyLevers(actor, request, { dv: e.dv, use });
+    const check = await SkillAdapter.verifyLevers(actor, request, { dv: can.dv, use });
     if (!check.ok) return check;
     workEmployerShift(e, actor.id, check.result.band);
     await JobService.noteShift(actor.id, day());

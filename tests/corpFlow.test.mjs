@@ -67,10 +67,10 @@ const send = async (actor, type, payload) => {
 const receipt = (actor) => actor.getFlag('night-city-investments', 'businessReceipts')?.[0]?.results.at(-1);
 const employer = () => S.EmployerRepository.all()[0];
 const paramedic = { kind: 'skill', skill: 'Paramedic', stat: 'tech' };
-/** A roll on Nova's own client, then the request that carries it. */
+/** A roll on Nova's own client, then the request that carries it. The client's DV is only what the card shows. */
 const rolled = async (type, payload, roll) => {
   dice = [roll];
-  const { messageId } = await S.SkillAdapter.leverCheck(nova, { dv: employer().dv, title: 'Test', use: paramedic, levers: {} });
+  const { messageId } = await S.SkillAdapter.leverCheck(nova, { dv: employer().roles.floor.dv, title: 'Test', use: paramedic, levers: {} });
   await send(nova, type, { ...payload, use: paramedic, rollId: messageId });
   return receipt(nova);
 };
@@ -78,15 +78,46 @@ const rolled = async (type, payload, roll) => {
 test('the GM sets up jobs at a market corporation, and they go on the board', async () => {
   const before = S.gmContext().jobMarket;
   assert.deepEqual(before.companies.map((c) => c.value), ['BIO']);
-  const done = await S.EmployerService.create({ companyId: 'BIO', archetype: 'clinic', dv: 13, location: 'Watson', roles: { floor: { count: 1, wage: 350 }, manager: { count: 0, wage: 500 } } });
+  const form = render('templates/gm/console/jobMarket.hbs', S.gmContext());
+  assert.match(form, /<select name="corpLevel_security">(?:(?!<\/select>).)*<option value="intermediate" selected>Intermediate<\/option>/, 'each role has a level, Intermediate to start');
+  assert.match(form, /name="corpRoleDv_security"[^>]*value="17"/, 'and its DV');
+  assert.doesNotMatch(form, /name="corpDv"/, 'no DV for the whole employer');
+  const done = await S.EmployerService.create({ companyId: 'BIO', archetype: 'clinic', location: 'Watson', roles: { floor: { count: 1, wage: 350, level: 'junior' }, manager: { count: 0, wage: 500 } } });
   assert.equal(done.ok, true, done.reason);
   assert.equal((await S.EmployerService.create({ companyId: 'BIO', archetype: 'clinic', roles: { floor: { count: 1, wage: 1 } } })).reason, 'employer-exists');
   const rows = S.jobBoardRows(nova);
   assert.deepEqual(rows.map((r) => [r.name, r.ticker, r.post, r.wage]), [['Biotechnica', 'BIO', 'floor', '350']]);
+  assert.match(text(render('templates/terminal/market.hbs', { isJobs: true, jobBoard: rows })), /Junior Floor &middot; about 350 eb a week/, 'the Jobs tab names the level');
   const gm = render('templates/gm/console/jobMarket.hbs', S.gmContext());
   assert.match(text(gm), /Biotechnica \(BIO\)/);
+  assert.doesNotMatch(text(gm), /DV \d/, 'the employer\'s line has no DV');
+  assert.match(gm, /<select name="corpLevel_floor">(?:(?!<\/select>).)*<option value="junior" selected>Junior<\/option>/, 'the role\'s level in the edit form');
+  assert.match(gm, /name="corpRoleDv_floor"[^>]*value="13"/);
+  assert.doesNotMatch(gm, /name="corpDv"/);
   assert.match(gm, /data-action="businessCorpOffer"/);
   assert.equal(S.gmContext().jobMarket.companies.length, 0, 'one employer a company');
+});
+
+test('the GM\'s side checks an application against the role\'s DV: Nova\'s 18 fails a Senior role', async () => {
+  await S.EmployerService.update(employer().id, { roles: { floor: { count: 1, wage: 350, level: 'senior', dv: 21 } } });
+  assert.match(text(render('templates/terminal/market.hbs', { isJobs: true, jobBoard: S.jobBoardRows(nova) })), /Senior Floor &middot; about 350 eb a week/);
+  // Nova applies from the Jobs tab's window.
+  const { applyJob } = await import('../scripts/ui/applyJob.js');
+  let asked = '';
+  globalThis.foundry.applications.api.DialogV2 = { prompt: async ({ content }) => { asked = content; return { use: paramedic, luck: 0 }; } };
+  dice = [6];
+  await applyJob(nova, employer().id, 'floor');
+  await S.BusinessService.processActor(nova);
+  assert.match(asked, /DV 21/, 'the window rolls against the role\'s DV');
+  const r = receipt(nova);
+  assert.equal(r.ok, true, r.reason);
+  assert.equal(S.JobService.waiting().length, 0, 'Paramedic 12 and a 6 is 18, short of DV 21: refused at once');
+  assert.equal(employer().jobTries[nova.id] != null, true);
+  // Back to Junior, and a fresh try, for the rest.
+  await S.EmployerService.update(employer().id, { roles: { floor: { count: 1, wage: 350, level: 'junior', dv: 13 } } });
+  const e = employer();
+  delete e.jobTries[nova.id];
+  await S.EmployerRepository.save(e);
 });
 
 test('Nova applies with Paramedic, waits on Pending, and is hired', async () => {

@@ -567,10 +567,21 @@ export const BUSINESS_DEFAULTS = Object.freeze({
     }),
     /**
      * Jobs at a market corporation (N4): no cash and no weekly close of its own, so wages come from outside the game's
-     * economy. The GM sets each role's wage and how many; the application roll is against `dv`.
+     * economy. The GM sets each role's wage, how many and its level; the application and the shift are rolled against
+     * the role's own DV. `dv` is what a role with no level and no DV of its own gets.
      */
     corp: Object.freeze({
       dv: 17,
+      /** A role's level sets its DV and the base its going wage is worked out at (about 126, 168 and 252 eb). */
+      levels: Object.freeze({
+        junior: Object.freeze({ dv: 13, base: 9 }),
+        intermediate: Object.freeze({ dv: 17, base: 12 }),
+        senior: Object.freeze({ dv: 21, base: 16 }),
+      }),
+      /** A role with no level is Intermediate. */
+      level: 'intermediate',
+      /** A rolled opening's level on a d6: up to 3 Junior, up to 5 Intermediate, 6 Senior. */
+      levelOdds: Object.freeze([Object.freeze([3, 'junior']), Object.freeze([5, 'intermediate']), Object.freeze([6, 'senior'])]),
       maxCount: 20,
       maxWage: 100000,
       posts: Object.freeze(['floor', 'manager', 'security', 'bookkeeper', 'sales', 'publicist', 'compliance']),

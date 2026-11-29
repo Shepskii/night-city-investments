@@ -10,7 +10,7 @@ const DAY = 30000;
 const R = P.npc.shift;
 
 function arasaka(over = {}) {
-  const made = createEmployer({ id: 'emp_ara', companyId: 'ARA', name: 'Arasaka', ticker: 'ARA', archetype: 'security', dv: 17, roles: { security: { count: 2, wage: 400 }, sales: { count: 1, wage: 300 } }, day: DAY, ...over });
+  const made = createEmployer({ id: 'emp_ara', companyId: 'ARA', name: 'Arasaka', ticker: 'ARA', archetype: 'security', roles: { security: { count: 2, wage: 400, level: 'senior' }, sales: { count: 1, wage: 300, level: 'junior', dv: 12 } }, day: DAY, ...over });
   assert.equal(made.ok, true, made.reason);
   return made.employer;
 }
@@ -35,8 +35,7 @@ test('the board shows roles with places free, with the kind\'s skills', () => {
   const e = arasaka();
   const entry = employerBoardEntry(e);
   assert.equal(entry.ticker, 'ARA');
-  assert.equal(entry.dv, 17);
-  assert.deepEqual(entry.roles.map((r) => [r.post, r.wage]), [['security', 400], ['sales', 300]]);
+  assert.deepEqual(entry.roles.map((r) => [r.post, r.level, r.wage]), [['security', 'senior', 400], ['sales', 'junior', 300]]);
   assert.ok(entry.roles[0].uses.length);
   updateEmployer(e, { open: false });
   assert.equal(employerBoardEntry(e), null, 'not hiring');
@@ -155,7 +154,7 @@ test('Your jobs gets the shape a business job has, with the shift', () => {
   assert.equal(job.businessId, 'emp_ara');
   assert.equal(job.corp, true);
   assert.equal(job.boss.band, 'reliable');
-  assert.equal(job.boss.dv, 17);
+  assert.equal(job.boss.dv, 21, 'the Senior role\'s DV');
   assert.ok(job.boss.uses.length);
   workEmployerShift(e, 'pc1', 'narrow');
   assert.equal(employerJob(e, staff).boss.done, 'narrow');
@@ -171,5 +170,47 @@ test('employees count as insiders on their company', () => {
 test('a stored record reads back the same', () => {
   const { e } = hired();
   workEmployerShift(e, 'pc1', 'strong');
+  assert.deepEqual(normalizeEmployer(JSON.parse(JSON.stringify(e))), e);
+});
+
+// ── Levels on roles ──────────────────────────────────────────────────────────
+
+test('the levels: Junior DV 13 on a base of 9, Intermediate DV 17 on 12, Senior DV 21 on 16, by a d6 of 1-3, 4-5 and 6', () => {
+  const { levels, levelOdds } = P.npc.corp;
+  assert.deepEqual(Object.fromEntries(Object.entries(levels).map(([k, l]) => [k, [l.dv, l.base]])), { junior: [13, 9], intermediate: [17, 12], senior: [21, 16] });
+  assert.deepEqual([1, 2, 3, 4, 5, 6].map((n) => levelOdds.find(([upTo]) => n <= upTo)[1]), ['junior', 'junior', 'junior', 'intermediate', 'intermediate', 'senior']);
+});
+
+test('an old record\'s roles read back as Intermediate, at the employer\'s DV', () => {
+  const old = { id: 'emp_old', companyId: 'ARA', name: 'Arasaka', archetype: 'security', dv: 15, roles: { security: { count: 2, wage: 400 } }, staff: [], period: { startDay: DAY, endDay: DAY + 7 } };
+  assert.deepEqual(normalizeEmployer(old).roles, { security: { count: 2, wage: 400, level: 'intermediate', dv: 15 } });
+  assert.equal(normalizeEmployer({ ...old, dv: undefined }).roles.security.dv, 17, 'no DV at all: the default');
+});
+
+test('a role\'s level gives its DV, unless the GM set one', () => {
+  const e = arasaka();
+  assert.deepEqual(e.roles.security, { count: 2, wage: 400, level: 'senior', dv: 21 });
+  assert.deepEqual(e.roles.sales, { count: 1, wage: 300, level: 'junior', dv: 12 });
+  updateEmployer(e, { roles: { ...e.roles, floor: { count: 1, wage: 200, level: 'nope', dv: 99 } } });
+  assert.deepEqual(e.roles.floor, { count: 1, wage: 200, level: 'intermediate', dv: 30 }, 'an unknown level is Intermediate, the DV no more than 30');
+});
+
+test('an application and a shift are checked against the role\'s own DV', () => {
+  const e = arasaka();
+  assert.equal(canApplyEmployer(e, 'pc1', 'security', DAY).dv, 21);
+  assert.equal(canApplyEmployer(e, 'pc1', 'sales', DAY).dv, 12);
+  offerEmployerJob(e, { actorId: 'pc2', name: 'Vex', post: 'sales' }, DAY);
+  answerEmployer(e, 'pc2', 'acceptJob', DAY);
+  assert.equal(canShiftEmployer(e, 'pc2').dv, 12);
+  updateEmployer(e, { roles: { security: e.roles.security, sales: { ...e.roles.sales, dv: 15 } } });
+  assert.equal(canShiftEmployer(e, 'pc2').dv, 15, 'the GM\'s change reaches those in it');
+  assert.equal(employerJob(e, e.staff[0]).boss.dv, 15);
+});
+
+test('a rolled opening is marked, and keeps its mark through the GM\'s changes', () => {
+  const e = arasaka({ roles: { security: { count: 1, wage: 250, level: 'senior', rolled: true } } });
+  assert.equal(e.roles.security.rolled, true);
+  updateEmployer(e, { roles: { security: { count: 2, wage: 260, level: 'senior', dv: 22 } } });
+  assert.deepEqual(e.roles.security, { count: 2, wage: 260, level: 'senior', dv: 22, rolled: true });
   assert.deepEqual(normalizeEmployer(JSON.parse(JSON.stringify(e))), e);
 });

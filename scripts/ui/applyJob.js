@@ -37,6 +37,8 @@ export function jobBoardRows(actor) {
       owner: c.owner,
       post: r.post,
       postName: L(`NCI.Staff.Post.${r.post}`),
+      // A market company's role has a level: "Senior Security".
+      roleName: r.level ? L('NCI.Jobs.LevelPost', { level: L(`NCI.Jobs.Level.${r.level}`), post: L(`NCI.Staff.Post.${r.post}`) }) : L(`NCI.Staff.Post.${r.post}`),
       wage: whole(r.wage),
       blocked: reason ? L(`NCI.Business.Reason.${reason}`) : '',
     };
@@ -50,12 +52,14 @@ export async function applyJob(actor, businessId, post) {
   if (!role) return ui.notifications.warn(L('NCI.Business.Reason.job-closed'));
   const reason = blocked(data, businessId, actor.id);
   if (reason) return ui.notifications.warn(L(`NCI.Business.Reason.${reason}`));
+  // A market company's role has its own DV; an NPC's company has one for every role, by its stage.
+  const dv = role.dv ?? company.dv;
   const luckMax = Math.min(MAX_LUCK_PER_ROLL, SkillAdapter.luck(actor));
   const title = L('NCI.Jobs.Title', { post: L(`NCI.Staff.Post.${post}`), name: company.name });
   const picked = await foundry.applications.api.DialogV2.prompt({
     window: { title },
     position: { width: 420 },
-    content: `<p>${L('NCI.Jobs.Hint', { dv: company.dv })}</p>`
+    content: `<p>${L('NCI.Jobs.Hint', { dv })}</p>`
       + `<label>${L('NCI.Ownership.Skill')} <select name="use">${role.uses.map((u, i) => `<option value="${i}">${u.skill ?? u.ability}</option>`).join('')}</select></label>`
       + `<label>${L('NCI.Ownership.LuckLeft', { n: SkillAdapter.luck(actor) })} <input type="number" name="luck" min="0" max="${luckMax}" step="1" value="0" ${luckMax ? '' : 'disabled'}></label>`,
     ok: {
@@ -65,7 +69,7 @@ export async function applyJob(actor, businessId, post) {
     rejectClose: false,
   });
   if (!picked?.use) return null;
-  const { messageId } = await SkillAdapter.leverCheck(actor, { dv: company.dv, title, use: picked.use, levers: { luck: picked.luck } });
+  const { messageId } = await SkillAdapter.leverCheck(actor, { dv, title, use: picked.use, levers: { luck: picked.luck } });
   if (!messageId) return null;
   return BusinessClient.submit(actor, 'jobApply', { companyId: businessId, post, use: picked.use, rollId: messageId });
 }

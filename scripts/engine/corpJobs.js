@@ -18,12 +18,25 @@ export const isEmployerId = (id) => typeof id === 'string' && id.startsWith(EMPL
 const WEEK = 7;
 const int = (n, d = 0) => (Number.isFinite(Number(n)) ? Math.round(Number(n)) : d);
 
-/** Each role the GM opened: how many, and the week's wage. Unknown posts and empty roles are dropped. */
-function cleanRoles(roles, p) {
+const cleanDv = (dv, d) => clamp(int(dv, d), 9, 30);
+
+/**
+ * Each role the GM opened: how many, the week's wage, its level and its DV, and whether a roll made it. A role with no
+ * level is Intermediate at `dv`, the DV an employer had for all its roles before levels; one with a level and no DV
+ * gets the level's. Unknown posts and empty roles are dropped.
+ */
+function cleanRoles(roles, p, dv = p.npc.corp.dv) {
   const c = p.npc.corp;
   return Object.fromEntries(Object.entries(roles ?? {})
     .filter(([post]) => c.posts.includes(post))
-    .map(([post, r]) => [post, { count: clamp(int(r?.count), 0, c.maxCount), wage: clamp(int(r?.wage), 0, c.maxWage) }])
+    .map(([post, r]) => {
+      const level = Object.hasOwn(c.levels, r?.level) ? r.level : null;
+      return [post, {
+        count: clamp(int(r?.count), 0, c.maxCount), wage: clamp(int(r?.wage), 0, c.maxWage),
+        level: level ?? c.level, dv: cleanDv(r?.dv, level ? c.levels[level].dv : dv),
+        ...(r?.rolled ? { rolled: true } : {}),
+      }];
+    })
     .filter(([, r]) => r.count > 0 && r.wage > 0));
 }
 
@@ -46,10 +59,9 @@ export function normalizeEmployer(e, p = BUSINESS_DEFAULTS) {
   return {
     id: String(e.id), companyId: String(e.companyId ?? ''), name: String(e.name ?? ''), ticker: String(e.ticker ?? ''),
     archetype: ARCHETYPES[e.archetype] ? e.archetype : 'security',
-    dv: clamp(int(e.dv, p.npc.corp.dv), 9, 30),
     location: String(e.location ?? ''),
     open: e.open !== false,
-    roles: cleanRoles(e.roles, p),
+    roles: cleanRoles(e.roles, p, cleanDv(e.dv, p.npc.corp.dv)),
     staff: (e.staff ?? []).filter((s) => s?.id && s.actorId && POSTS[s.post]).map(cleanStaff),
     applications: (e.applications ?? []).filter((a) => a?.id && a.actorId),
     jobTries: { ...(e.jobTries ?? {}) },
@@ -59,27 +71,31 @@ export function normalizeEmployer(e, p = BUSINESS_DEFAULTS) {
 }
 
 /** A new employer for a market company. @returns {{ok: true, employer: object}|{ok: false, reason: string}} */
-export function createEmployer({ id, companyId, name, ticker, archetype, dv, location = '', roles, day }, p = BUSINESS_DEFAULTS) {
+export function createEmployer({ id, companyId, name, ticker, archetype, location = '', roles, day }, p = BUSINESS_DEFAULTS) {
   if (!companyId) return fail('no-company');
   if (!ARCHETYPES[archetype]) return fail('bad-archetype');
-  const employer = normalizeEmployer({ id, companyId, name, ticker, archetype, dv, location, roles, period: { startDay: day, endDay: day + WEEK }, createdDay: day }, p);
+  const employer = normalizeEmployer({ id, companyId, name, ticker, archetype, location, roles, period: { startDay: day, endDay: day + WEEK }, createdDay: day }, p);
   if (!Object.keys(employer.roles).length) return fail('no-roles');
   return { ok: true, employer };
 }
 
 const wageOf = (staff) => Math.round(staff.base * staff.pct);
 
-/** The GM changes the kind, DV, place, roles or whether it's hiring. A role's new wage reaches those in it at once. */
-export function updateEmployer(e, { archetype, dv, location, roles, open }, p = BUSINESS_DEFAULTS) {
+/**
+ * The GM changes the kind, place, roles or whether it's hiring. A role's new wage and DV reach those in it at once; a
+ * rolled opening stays one.
+ */
+export function updateEmployer(e, { archetype, location, roles, open }, p = BUSINESS_DEFAULTS) {
   if (archetype != null) {
     if (!ARCHETYPES[archetype]) return fail('bad-archetype');
     e.archetype = archetype;
   }
-  if (dv != null) e.dv = clamp(int(dv, e.dv), 9, 30);
   if (location != null) e.location = String(location);
   if (open != null) e.open = !!open;
   if (roles) {
-    e.roles = cleanRoles(roles, p);
+    // Anything the GM leaves out of a role, such as its mark as a rolled opening, stays as it was.
+    const given = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([, v]) => v !== undefined));
+    e.roles = cleanRoles(Object.fromEntries(Object.entries(roles).map(([post, r]) => [post, { ...e.roles[post], ...given(r) }])), p);
     for (const s of e.staff) {
       if (!e.roles[s.post]) continue;
       s.base = e.roles[s.post].wage;
@@ -94,27 +110,30 @@ const taken = (e, post) => e.staff.filter((s) => s.post === post).length;
 /** The skills a post here is worked and applied for with: its own, from the kind the GM gave the corporation. */
 export const employerUses = (e, post, p = BUSINESS_DEFAULTS) => postUses(post, ARCHETYPES[e.archetype], p).filter((u) => u.adj === 0).map((u) => u.use);
 
+/** The DV a post here is applied for and worked against: its role's. */
+export const roleDv = (e, post, p = BUSINESS_DEFAULTS) => e.roles[post]?.dv ?? p.npc.corp.dv;
+
 /** The roles with a place free. */
 export function employerRoles(e, p = BUSINESS_DEFAULTS) {
   if (!e.open) return [];
   return Object.entries(e.roles).filter(([post, r]) => taken(e, post) < r.count)
-    .map(([post, r]) => ({ post, wage: r.wage, uses: employerUses(e, post, p) })).filter((r) => r.uses.length);
+    .map(([post, r]) => ({ post, level: r.level, dv: r.dv, wage: r.wage, uses: employerUses(e, post, p) })).filter((r) => r.uses.length);
 }
 
 /** What the job board shows of it, in the shape of an NPC company's entry. */
 export function employerBoardEntry(e, p = BUSINESS_DEFAULTS) {
   const roles = employerRoles(e, p);
-  return roles.length ? { businessId: e.id, name: e.name, ticker: e.ticker, archetype: e.archetype, stage: 2, owner: '', location: e.location, dv: e.dv, roles } : null;
+  return roles.length ? { businessId: e.id, name: e.name, ticker: e.ticker, archetype: e.archetype, stage: 2, owner: '', location: e.location, roles } : null;
 }
 
-/** Whether this character may apply for this role now. */
+/** Whether this character may apply for this role now, and the DV they roll against. */
 export function canApplyEmployer(e, actorId, post, day, p = BUSINESS_DEFAULTS) {
   if (!e.open) return fail('job-closed');
   if (e.staff.some((s) => s.actorId === actorId)) return fail('already-staff');
   if (e.applications.some((a) => a.actorId === actorId)) return fail('job-waiting');
   if (e.jobTries[actorId] != null && day - e.jobTries[actorId] < p.npc.jobs.waitDays) return fail('job-wait');
   if (!employerRoles(e, p).some((r) => r.post === post)) return fail('job-closed');
-  return { ok: true };
+  return { ok: true, dv: roleDv(e, post, p) };
 }
 
 function addStaff(e, { id, actorId, name, post, status, pct, day }) {
@@ -167,12 +186,12 @@ export function dismissEmployee(e, staffId) {
   return { ok: true, staff, paid: staff.status === 'active' ? staff.wage : 0 };
 }
 
-/** Whether this character can work a shift here this week. */
-export function canShiftEmployer(e, actorId) {
+/** Whether this character can work a shift here this week, and the DV they roll against. */
+export function canShiftEmployer(e, actorId, p = BUSINESS_DEFAULTS) {
   const staff = e.staff.find((s) => s.actorId === actorId && s.status === 'active');
   if (!staff) return fail('not-staff');
   if (e.period.shifts[actorId]) return fail('shift-done');
-  return { ok: true, staff };
+  return { ok: true, staff, dv: roleDv(e, staff.post, p) };
 }
 
 export function workEmployerShift(e, actorId, band) {
@@ -238,7 +257,7 @@ export function employerJob(e, staff, p = BUSINESS_DEFAULTS) {
   return {
     businessId: e.id, businessName: e.name, ticker: e.ticker, corp: true, archetype: e.archetype, stage: 2,
     staffId: staff.id, post: staff.post, status: staff.status, wage: staff.wage, hiredDay: staff.hiredDay ?? null, owed: 0, overtime: 0, asks: [],
-    ...(staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff, p), p), warned: !!staff.warned, done: e.period.shifts[staff.actorId] ?? null, dv: e.dv, uses: employerUses(e, staff.post, p) } } : {}),
+    ...(staff.status === 'active' ? { boss: { band: bossBand(standingOf(staff, p), p), warned: !!staff.warned, done: e.period.shifts[staff.actorId] ?? null, dv: roleDv(e, staff.post, p), uses: employerUses(e, staff.post, p) } } : {}),
   };
 }
 
