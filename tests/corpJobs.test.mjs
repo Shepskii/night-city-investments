@@ -208,12 +208,23 @@ test('an application and a shift are checked against the role\'s own DV', () => 
   assert.equal(canShiftEmployer(e, 'pc2').dv, 15, 'the GM\'s change reaches those in it');
 });
 
-test('a rolled opening is marked, and keeps its mark through the GM\'s changes', () => {
+test('a rolled opening is marked, and keeps its mark while the GM leaves it as it is', () => {
   const e = arasaka({ roles: { security: { count: 1, wage: 250, level: 'senior', rolled: true } } });
   assert.equal(e.roles.security.rolled, true);
-  updateEmployer(e, { roles: { security: { count: 2, wage: 260, level: 'senior', dv: 22 } } });
-  assert.deepEqual(e.roles.security, { count: 2, wage: 260, level: 'senior', dv: 22, rolled: true });
+  // The edit form posts every role, as it stands.
+  updateEmployer(e, { location: 'Watson', roles: { security: { count: 1, wage: 250, level: 'senior', dv: 21 }, sales: { count: 0, wage: 300 } } });
+  assert.deepEqual(e.roles.security, { count: 1, wage: 250, level: 'senior', dv: 21, rolled: true });
   assert.deepEqual(normalizeEmployer(JSON.parse(JSON.stringify(e))), e);
+});
+
+test('a rolled opening the GM changes becomes one of the GM\'s own, and the others stay rolled', () => {
+  const opening = { count: 1, wage: 150, level: 'junior', dv: 13, rolled: true };
+  const e = arasaka({ roles: { floor: opening, manager: opening, bookkeeper: opening, sales: opening, security: opening } });
+  const { rolled, ...posted } = opening;
+  updateEmployer(e, { roles: {
+    floor: { ...posted, count: 2 }, manager: { ...posted, wage: 160 }, bookkeeper: { ...posted, level: 'senior', dv: 21 }, sales: { ...posted, dv: 14 }, security: posted,
+  } });
+  assert.deepEqual(Object.fromEntries(Object.entries(e.roles).map(([post, r]) => [post, !!r.rolled])), { floor: false, manager: false, bookkeeper: false, sales: false, security: true });
 });
 
 // ── Rolling for job openings ─────────────────────────────────────────────────
@@ -349,4 +360,22 @@ test('an employer the GM has stopped hiring at is left as it is', () => {
   updateEmployer(e, { open: false });
   const out = plan({ dice: dice(1), companies: [listed('ARA', 'security')], employers: [e] });
   assert.deepEqual([out.removeRoles, out.removeEmployers, out.add, out.create], [[], [], [], []]);
+});
+
+test('a rolled employer the GM has stopped hiring at stays, even with no roles left and no one in it', () => {
+  const opening = { count: 1, wage: 150, level: 'junior', rolled: true };
+  const e = createEmployer({ id: 'emp_bio', companyId: 'BIO', name: 'Biotechnica', ticker: 'BIO', archetype: 'clinic', roles: { floor: opening }, rolled: true, day: DAY }).employer;
+  updateEmployer(e, { open: false, roles: {} });
+  const out = plan({ dice: dice(0), employers: [e] });
+  assert.deepEqual(out.removeEmployers, []);
+});
+
+test('a rolled employer with an application waiting stays, even on a post the GM has since closed', () => {
+  const opening = { count: 1, wage: 150, level: 'junior', rolled: true };
+  const e = createEmployer({ id: 'emp_bio', companyId: 'BIO', name: 'Biotechnica', ticker: 'BIO', archetype: 'clinic', roles: { floor: opening, sales: opening }, rolled: true, day: DAY }).employer;
+  recordApplication(e, { id: 'a1', actorId: 'pc2', name: 'Vex', post: 'floor', band: 'solid', day: DAY });
+  updateEmployer(e, { roles: { floor: { ...opening, count: 0 }, sales: opening } });
+  const out = plan({ dice: dice(0), employers: [e] });
+  assert.deepEqual(out.removeEmployers, [], 'Vex\'s application is still waiting on the GM');
+  assert.deepEqual(out.removeRoles, [{ employerId: 'emp_bio', posts: ['sales'] }], 'the empty opening still goes');
 });

@@ -193,3 +193,69 @@ test('the confirm before a roll says it replaces the rolled openings no one has 
   assert.match(text(asked), /Filled roles and roles you set up yourself stay/);
   assert.equal(JSON.stringify(S.EmployerRepository.all()), before, 'turned down, nothing changes');
 });
+
+/** A roll of one Junior opening at the first company the roll can pick. */
+async function rollOne() {
+  dice = { 6: [1, 1], 4: [1] };
+  const random = Math.random;
+  Math.random = () => 0;
+  try {
+    return await S.EmployerService.rollOpenings();
+  } finally {
+    Math.random = random;
+  }
+}
+
+test('the card goes to the GM users even where Foundry has no whisper-recipient lookup', async () => {
+  const lookup = ChatMessage.getWhisperRecipients;
+  delete ChatMessage.getWhisperRecipients;
+  try {
+    chats.length = 0;
+    assert.equal((await rollOne()).ok, true);
+    assert.equal(chats.length, 1);
+    assert.deepEqual(chats[0].whisper, ['gm1'], 'never public: players would see the DVs');
+  } finally {
+    ChatMessage.getWhisperRecipients = lookup;
+  }
+});
+
+test('with no GM user to whisper to, no card is posted', async () => {
+  users[1].isGM = false;
+  try {
+    chats.length = 0;
+    assert.equal((await rollOne()).ok, true, 'the openings still go on the board');
+    assert.equal(chats.length, 0);
+  } finally {
+    users[1].isGM = true;
+  }
+});
+
+test('a company an employer can\'t be made for is left off the card and the count', async () => {
+  // A company record with no id: there is nothing to tie an employer to.
+  MARKET.unshift({ id: '', ticker: 'NUL', name: 'Nameless', sector: 'tech', listed: true });
+  const random = Math.random;
+  try {
+    chats.length = 0;
+    // A 2 for companies, a 1 on each d4 and each level: Nameless, then Biotechnica.
+    dice = { 6: [2, 1, 1], 4: [1, 1] };
+    Math.random = () => 0;
+    const done = await S.EmployerService.rollOpenings();
+    assert.equal(done.ok, true, done.reason);
+    assert.equal(done.openings, 1, 'only Biotechnica\'s');
+    const shown = text(chats[0].content);
+    assert.doesNotMatch(shown, /Nameless/);
+    assert.match(shown, /Biotechnica \(BIO\)/);
+    assert.equal(shown.match(/Junior /g)?.length, 1);
+
+    // With only Nameless picked, there is nothing to put on the board, and nothing is cleared for it.
+    const before = JSON.stringify(S.EmployerRepository.all());
+    chats.length = 0;
+    dice = { 6: [1, 1], 4: [1] };
+    assert.equal((await S.EmployerService.rollOpenings()).reason, 'no-openings');
+    assert.equal(chats.length, 0);
+    assert.equal(JSON.stringify(S.EmployerRepository.all()), before, 'the rolled openings are still there');
+  } finally {
+    Math.random = random;
+    MARKET.shift();
+  }
+});

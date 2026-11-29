@@ -98,6 +98,10 @@ export const EmployerService = {
       const levels = [];
       for (const n of openings) levels.push(await this._dice(n, 6));
       const plan = planJobOpenings({ dice: { companies: count, openings, levels }, companies, employers });
+      // The new employers first: one refused leaves its company's openings off the board, the card and the count.
+      const created = plan.create.map((draft) => createEmployer({ ...draft, id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, day: day() }));
+      const refused = new Set(plan.create.filter((draft, i) => !created[i].ok).map((draft) => draft.companyId));
+      plan.picks = plan.picks.filter((pick) => !refused.has(pick.companyId));
       const made = plan.picks.reduce((n, pick) => n + pick.openings.length, 0);
       if (!made) return { ok: false, reason: 'no-openings' };
       // Rolling again: the rolled openings no one took up make way first, then the new ones go in.
@@ -110,10 +114,7 @@ export const EmployerService = {
         updateEmployer(e, { roles: { ...kept, ...added[id] } });
         await this._commit(e);
       }
-      for (const fresh of plan.create) {
-        const done = createEmployer({ ...fresh, id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, day: day() });
-        if (done.ok) await this._commit(done.employer);
-      }
+      for (const done of created) if (done.ok) await this._commit(done.employer);
       await this._openingsCard(plan);
       return { ok: true, openings: made };
     });
@@ -137,8 +138,13 @@ export const EmployerService = {
     return roll.dice[0].results.map((r) => r.result);
   },
 
-  /** The GMs' card: the company die, then each company's d4 and its openings, with level, DV and wage. */
+  /**
+   * The GMs' card: the company die, then each company's d4 and its openings, with level, DV and wage. It shows the DVs,
+   * so it goes only to the GM users, and not at all if there are none.
+   */
   _openingsCard(plan) {
+    const whisper = game.users.filter((u) => u.isGM).map((u) => u.id);
+    if (!whisper.length) return null;
     const t = (key, data) => escapeHtml(L(`NCI.GMBusiness.Corp.RollCard.${key}`, data));
     const picks = plan.picks.filter((pick) => pick.openings.length).map((pick) => {
       const items = pick.openings.map((o) => `<li>${t('Opening', { level: L(`NCI.Jobs.Level.${o.level}`), post: L(`NCI.Staff.Post.${o.post}`), d6: o.d6, dv: o.dv, wage: o.wage })}</li>`);
@@ -146,7 +152,7 @@ export const EmployerService = {
     });
     return ChatMessage.create({
       content: `<p><strong>${t('Title')}</strong></p><p>${t('Companies', { d6: plan.d6 })}</p>${picks.join('')}`,
-      whisper: (ChatMessage.getWhisperRecipients?.('GM') ?? []).map((u) => u.id),
+      whisper,
     });
   },
 

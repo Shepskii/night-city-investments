@@ -83,8 +83,9 @@ export function createEmployer({ id, companyId, name, ticker, archetype, locatio
 const wageOf = (staff) => Math.round(staff.base * staff.pct);
 
 /**
- * The GM changes the kind, place, roles or whether it's hiring. A role's new wage and DV reach those in it at once; a
- * rolled opening stays one.
+ * The GM changes the kind, place, roles or whether it's hiring. A role's new wage and DV reach those in it at once. A
+ * rolled opening whose places, wage, level or DV the GM changes becomes one of the GM's own, which a new roll leaves
+ * alone; one left as it was stays rolled.
  */
 export function updateEmployer(e, { archetype, location, roles, open }, p = BUSINESS_DEFAULTS) {
   if (archetype != null) {
@@ -95,8 +96,13 @@ export function updateEmployer(e, { archetype, location, roles, open }, p = BUSI
   if (open != null) e.open = !!open;
   if (roles) {
     // Anything the GM leaves out of a role, such as its mark as a rolled opening, stays as it was.
-    const given = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([, v]) => v !== undefined));
-    e.roles = cleanRoles(Object.fromEntries(Object.entries(roles).map(([post, r]) => [post, { ...e.roles[post], ...given(r) }])), p);
+    const stated = (r) => Object.fromEntries(Object.entries(r ?? {}).filter(([, v]) => v !== undefined));
+    const before = e.roles;
+    e.roles = cleanRoles(Object.fromEntries(Object.entries(roles).map(([post, r]) => [post, { ...before[post], ...stated(r) }])), p);
+    for (const [post, r] of Object.entries(e.roles)) {
+      const was = before[post];
+      if (r.rolled && was && ['count', 'wage', 'level', 'dv'].some((k) => r[k] !== was[k])) delete r.rolled;
+    }
     for (const s of e.staff) {
       if (!e.roles[s.post]) continue;
       s.base = e.roles[s.post].wage;
@@ -304,7 +310,7 @@ function refresh(employers) {
   for (const e of employers) {
     const posts = e.open ? Object.entries(e.roles).filter(([post, r]) => r.rolled && !taken(e, post) && !e.applications.some((a) => a.post === post)).map(([post]) => post) : [];
     const roles = Object.fromEntries(Object.entries(e.roles).filter(([post]) => !posts.includes(post)));
-    if (e.rolled && !Object.keys(roles).length && !e.staff.length) {
+    if (e.open && e.rolled && !Object.keys(roles).length && !e.staff.length && !e.applications.length) {
       out.removeEmployers.push(e.id);
       continue;
     }

@@ -43,5 +43,5 @@ How senior a role is: **Junior**, **Intermediate** or **Senior**. It sets the ro
 _Avoid_: Beginner, tier, rank, grade
 
 **Rolled opening**:
-A job opening made by the GM's **Roll for job openings**, as opposed to one the GM set up by hand. A new roll replaces rolled openings that nobody has filled.
+A job opening made by the GM's **Roll for job openings**, as opposed to one the GM set up by hand. A new roll replaces rolled openings that nobody holds, has been offered or has applied for.
 _Avoid_: Random job, generated job
