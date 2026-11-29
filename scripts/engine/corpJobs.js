@@ -9,7 +9,7 @@
 
 import { ARCHETYPES, BUSINESS_DEFAULTS, POSTS } from './businessConfig.js';
 import { clamp, fail } from './businessRecord.js';
-import { postUses } from './businessStaff.js';
+import { postRate, postUses } from './businessStaff.js';
 import { bossBand, judgeWeek, shiftedIn, standingOf } from './businessJobs.js';
 
 export const EMPLOYER_PREFIX = 'emp_';
@@ -67,14 +67,15 @@ export function normalizeEmployer(e, p = BUSINESS_DEFAULTS) {
     jobTries: { ...(e.jobTries ?? {}) },
     period: { startDay: int(e.period?.startDay), endDay: int(e.period?.endDay, int(e.period?.startDay) + WEEK), shifts: { ...(e.period?.shifts ?? {}) } },
     createdDay: int(e.createdDay),
+    ...(e.rolled ? { rolled: true } : {}),
   };
 }
 
-/** A new employer for a market company. @returns {{ok: true, employer: object}|{ok: false, reason: string}} */
-export function createEmployer({ id, companyId, name, ticker, archetype, location = '', roles, day }, p = BUSINESS_DEFAULTS) {
+/** A new employer for a market company; `rolled` when Roll for job openings made it. @returns {{ok: true, employer: object}|{ok: false, reason: string}} */
+export function createEmployer({ id, companyId, name, ticker, archetype, location = '', roles, rolled = false, day }, p = BUSINESS_DEFAULTS) {
   if (!companyId) return fail('no-company');
   if (!ARCHETYPES[archetype]) return fail('bad-archetype');
-  const employer = normalizeEmployer({ id, companyId, name, ticker, archetype, location, roles, period: { startDay: day, endDay: day + WEEK }, createdDay: day }, p);
+  const employer = normalizeEmployer({ id, companyId, name, ticker, archetype, location, roles, rolled, period: { startDay: day, endDay: day + WEEK }, createdDay: day }, p);
   if (!Object.keys(employer.roles).length) return fail('no-roles');
   return { ok: true, employer };
 }
@@ -263,3 +264,65 @@ export function employerJob(e, staff, p = BUSINESS_DEFAULTS) {
 
 /** The player characters working for a market company, for insider heat. */
 export const employeesOf = (employers, companyId) => employers.filter((e) => e.companyId === companyId).flatMap((e) => e.staff.filter((s) => s.status === 'active').map((s) => s.actorId));
+
+/** Take one at random out of a list, which it changes. */
+const draw = (list, random) => list.splice(Math.min(list.length - 1, Math.floor(random() * list.length)), 1)[0];
+
+/** A rolled opening's wage: its level's going rate at a company, varied by up to `wageSpread` either way, to `wageStep` eb. */
+function rolledWage(post, level, random, p) {
+  const c = p.npc.corp;
+  const rate = postRate(post, c.levels[level].base, 2, p) * (1 - c.wageSpread + 2 * c.wageSpread * random());
+  return Math.round(rate / c.wageStep) * c.wageStep;
+}
+
+/** The posts a kind of business offers with skills of their own, less those `taken`. */
+const freePosts = (archetype, taken, p) => p.npc.corp.posts.filter((post) => !taken.includes(post) && postUses(post, ARCHETYPES[archetype], p).some((u) => u.adj === 0));
+
+/**
+ * The listed companies a roll can pick, each with the kind its openings are worked in and the posts free for them: a
+ * company that already hires keeps its kind and its posts, and one not hiring, or with no post free, is left out.
+ */
+function rollable(companies, employers, p) {
+  const c = p.npc.corp;
+  return companies.filter((company) => company.listed).map((company) => {
+    const employer = employers.find((e) => e.companyId === company.id) ?? null;
+    if (employer) return employer.open ? { company, employer, archetype: employer.archetype, posts: freePosts(employer.archetype, Object.keys(employer.roles), p) } : null;
+    const archetype = Object.hasOwn(c.kinds, company.sector) ? c.kinds[company.sector] : c.kind;
+    return { company, employer: null, archetype, posts: freePosts(archetype, [], p) };
+  }).filter((pick) => pick?.posts.length);
+}
+
+/** How many companies a roll could pick: the most d4s it can use. */
+export const rollableCompanies = (companies, employers, p = BUSINESS_DEFAULTS) => rollable(companies, employers, p).length;
+
+/**
+ * The GM's Roll for job openings, worked out from the dice. `dice.companies` (a d6) picks that many listed companies at
+ * random, each once (all of them if there are fewer); the nth picked gets `dice.openings[n]` (a d4) openings on
+ * different posts, as many as it has free, and each opening's level is its d6 in `dice.levels[n]`. `random` picks the
+ * companies and posts and varies the wages. Pure: the caller saves what it returns.
+ * @returns {{create: object[], add: object[], d6: number, picks: object[]}} the employers to create and the roles to add to
+ *          employers that already hire; and for the GM's card, the company die and each company picked, with its d4 and
+ *          its openings (post, level d6, level, DV and wage)
+ */
+export function planJobOpenings({ dice, companies, employers, random = Math.random }, p = BUSINESS_DEFAULTS) {
+  const c = p.npc.corp;
+  const pool = rollable(companies, employers, p);
+  const plan = { create: [], add: [], d6: dice.companies, picks: [] };
+  for (let n = 0; n < dice.companies && pool.length; n++) {
+    const { company, employer, archetype, posts } = draw(pool, random);
+    const name = employer?.name ?? company.name;
+    const ticker = employer?.ticker ?? company.ticker;
+    const roles = {};
+    const openings = (dice.levels[n] ?? []).slice(0, Math.min(dice.openings[n] ?? 0, posts.length)).map((d6) => {
+      const post = draw(posts, random);
+      const level = c.levelOdds.find(([upTo]) => d6 <= upTo)?.[1] ?? c.level;
+      const wage = rolledWage(post, level, random, p);
+      roles[post] = { count: 1, wage, level, dv: c.levels[level].dv, rolled: true };
+      return { post, d6, level, dv: c.levels[level].dv, wage };
+    });
+    plan.picks.push({ companyId: company.id, name, ticker, d4: dice.openings[n] ?? 0, openings });
+    if (employer) plan.add.push({ employerId: employer.id, roles });
+    else plan.create.push({ companyId: company.id, name, ticker, archetype, roles, rolled: true });
+  }
+  return plan;
+}

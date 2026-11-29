@@ -8,11 +8,12 @@
 
 import {
   EMPLOYER_PREFIX, answerEmployer, autoHires, canApplyEmployer, canShiftEmployer, closeEmployerWeeks, createEmployer, decideEmployerApplication,
-  decideEmployerPromotion, dismissEmployee, employeesOf, employerBoardEntry, employerJob, employerUses, offerEmployerJob, promotedEmployerWage,
-  recordApplication, updateEmployer, useKey, workEmployerShift,
+  decideEmployerPromotion, dismissEmployee, employeesOf, employerBoardEntry, employerJob, employerUses, offerEmployerJob, planJobOpenings, promotedEmployerWage,
+  recordApplication, rollableCompanies, updateEmployer, useKey, workEmployerShift,
 } from '../engine/index.js';
 import { MODULE_ID, FLAGS, HOOKS, SETTINGS } from '../utils/constants.js';
 import { isCharacter, log } from '../utils/helpers.js';
+import { escapeHtml } from '../utils/text.js';
 import { CompanyRepository } from '../data/CompanyRepository.js';
 import { EmployerRepository } from '../data/EmployerRepository.js';
 import { L } from '../ui/format.js';
@@ -81,6 +82,56 @@ export const EmployerService = {
       if (company) Object.assign(e, { name: company.name, ticker: company.ticker });
       await this._commit(e);
       return { ok: true };
+    });
+  },
+
+  /**
+   * Roll for job openings: a d6 of listed companies, a d4 of openings at each and a d6 for each one's level, put on the
+   * board at once. The GMs get a whispered card with the dice and every opening.
+   */
+  rollOpenings() {
+    return gmOnly(async () => {
+      const companies = CompanyRepository.all({ includeUnlisted: false });
+      const employers = EmployerRepository.all();
+      const [count] = await this._dice(1, 6);
+      const openings = await this._dice(Math.min(count, rollableCompanies(companies, employers)), 4);
+      const levels = [];
+      for (const n of openings) levels.push(await this._dice(n, 6));
+      const plan = planJobOpenings({ dice: { companies: count, openings, levels }, companies, employers });
+      const made = plan.picks.reduce((n, pick) => n + pick.openings.length, 0);
+      if (!made) return { ok: false, reason: 'no-openings' };
+      for (const { employerId, roles } of plan.add) {
+        const e = EmployerRepository.get(employerId);
+        updateEmployer(e, { roles: { ...e.roles, ...roles } });
+        await this._commit(e);
+      }
+      for (const fresh of plan.create) {
+        const done = createEmployer({ ...fresh, id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, day: day() });
+        if (done.ok) await this._commit(done.employer);
+      }
+      await this._openingsCard(plan);
+      return { ok: true, openings: made };
+    });
+  },
+
+  /** `n` dice of `faces` sides, rolled with Foundry's dice. */
+  async _dice(n, faces) {
+    if (n < 1) return [];
+    const roll = new Roll(`${n}d${faces}`);
+    await roll.evaluate();
+    return roll.dice[0].results.map((r) => r.result);
+  },
+
+  /** The GMs' card: the company die, then each company's d4 and its openings, with level, DV and wage. */
+  _openingsCard(plan) {
+    const t = (key, data) => escapeHtml(L(`NCI.GMBusiness.Corp.RollCard.${key}`, data));
+    const picks = plan.picks.filter((pick) => pick.openings.length).map((pick) => {
+      const items = pick.openings.map((o) => `<li>${t('Opening', { level: L(`NCI.Jobs.Level.${o.level}`), post: L(`NCI.Staff.Post.${o.post}`), d6: o.d6, dv: o.dv, wage: o.wage })}</li>`);
+      return `<p><strong>${t('Company', { name: pick.name, ticker: pick.ticker, d4: pick.d4 })}</strong></p><ul>${items.join('')}</ul>`;
+    });
+    return ChatMessage.create({
+      content: `<p><strong>${t('Title')}</strong></p><p>${t('Companies', { d6: plan.d6 })}</p>${picks.join('')}`,
+      whisper: (ChatMessage.getWhisperRecipients?.('GM') ?? []).map((u) => u.id),
     });
   },
 

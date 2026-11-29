@@ -48,6 +48,12 @@ async function onCorpSave(event, target) {
   this.render();
 }
 
+async function onCorpRollOpenings() {
+  if (!(await confirm(L('NCI.GMBusiness.Corp.Roll'), L('NCI.GMBusiness.Corp.RollConfirm')))) return;
+  corpReport(await EmployerService.rollOpenings());
+  this.render();
+}
+
 async function onCorpRemove(event, target) {
   if (!(await confirm(L('NCI.GMBusiness.Corp.Remove'), L('NCI.GMBusiness.Corp.RemoveConfirm')))) return;
   corpReport(await EmployerService.remove(target.dataset.id));
@@ -70,6 +76,7 @@ export const actions = {
   businessCorpCreate: onCorpCreate,
   businessCorpSave: onCorpSave,
   businessCorpRemove: onCorpRemove,
+  businessCorpRollOpenings: onCorpRollOpenings,
   businessCorpOffer: onCorpOffer,
   businessCorpDismiss: onCorpDismiss,
 };

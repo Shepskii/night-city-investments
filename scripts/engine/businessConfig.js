@@ -582,6 +582,12 @@ export const BUSINESS_DEFAULTS = Object.freeze({
       level: 'intermediate',
       /** A rolled opening's level on a d6: up to 3 Junior, up to 5 Intermediate, 6 Senior. */
       levelOdds: Object.freeze([Object.freeze([3, 'junior']), Object.freeze([5, 'intermediate']), Object.freeze([6, 'senior'])]),
+      /** A rolled opening's wage is its level's going rate, varied by up to this share either way, to the nearest `wageStep` eb. */
+      wageSpread: 0.1,
+      wageStep: 5,
+      /** A rolled employer's kind of business, by its company's sector; any other sector is `kind`. */
+      kinds: Object.freeze({ security: 'security', arms: 'gunShop', biotech: 'clinic', health: 'clinic', tech: 'infoShop', transport: 'courier', consumer: 'boutique', energy: 'garage', media: 'media' }),
+      kind: 'security',
       maxCount: 20,
       maxWage: 100000,
       posts: Object.freeze(['floor', 'manager', 'security', 'bookkeeper', 'sales', 'publicist', 'compliance']),

@@ -1,6 +1,8 @@
 <div class="nci-block nci-form nci-corp-new">
   <h3>{{localize "NCI.GMBusiness.Corp.Title"}}</h3>
   <p class="nci-hint">{{localize "NCI.GMBusiness.Corp.Hint"}}</p>
+  <div class="nci-actions"><button type="button" data-action="businessCorpRollOpenings"><i class="fas fa-dice"></i> {{localize "NCI.GMBusiness.Corp.Roll"}}</button></div>
+  <p class="nci-hint">{{localize "NCI.GMBusiness.Corp.RollHint"}}</p>
   {{#with jobMarket}}
   {{#if companies.length}}
   <div class="nci-grid">

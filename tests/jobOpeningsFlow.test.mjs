@@ -1,0 +1,149 @@
+import { test, before } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { join, dirname } from 'node:path';
+import Handlebars from 'handlebars';
+import { registerPartials } from './helpers/partials.mjs';
+import { installFakeFoundry } from './helpers/fakeFoundry.mjs';
+import { installFakeChat } from './helpers/fakeChat.mjs';
+
+const root = join(dirname(fileURLToPath(import.meta.url)), '..');
+registerPartials(Handlebars, root);
+const lang = JSON.parse(readFileSync(join(root, 'lang', 'en.json'), 'utf8'));
+
+const env = installFakeFoundry({ actors: [['Nova', 100, true]] });
+const [nova] = env.actors;
+// Nova: Paramedic 12, a fair hand at a clinic.
+nova.system.stats = { tech: { value: 7 }, luck: { value: 5, max: 5 } };
+nova.items = [{ type: 'skill', name: 'Paramedic', system: { level: 5, stat: 'tech' } }];
+const users = [{ id: 'u_nova', isGM: false }, { id: 'gm1', isGM: true }];
+game.users = Object.assign(users, { activeGM: users[1], get: (id) => users.find((u) => u.id === id) });
+for (const actor of env.actors) actor.testUserPermission = (user) => user.isGM || user.id === 'gm1' || user.id === 'u_nova';
+const chats = [];
+installFakeChat(chats);
+ChatMessage.getWhisperRecipients = (who) => (who === 'GM' ? users.filter((u) => u.isGM) : []);
+let nextId = 0;
+globalThis.foundry.utils.randomID = () => `jo${String(++nextId).padStart(14, '0')}`;
+globalThis.foundry.applications = { api: { ApplicationV2: class {}, HandlebarsApplicationMixin: (Base) => Base } };
+
+const lookup = (key) => key.split('.').reduce((o, k) => (o ? o[k] : undefined), lang);
+game.i18n.localize = (key) => {
+  const value = lookup(key);
+  if (typeof value !== 'string') throw new Error(`Missing language key: ${key}`);
+  return value;
+};
+game.i18n.format = (key, data = {}) => game.i18n.localize(key).replace(/\{(\w+)\}/g, (m, name) => (name in data ? data[name] : m));
+game.i18n.has = (key) => typeof lookup(key) === 'string';
+Handlebars.registerHelper('localize', (key, options) => game.i18n.format(key, options?.hash ?? {}));
+const render = (relativePath, context) => Handlebars.compile(readFileSync(join(root, relativePath), 'utf8'), { strict: false })(context);
+const text = (html) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+
+const MARKET = [
+  { id: 'BIO', ticker: 'BIO', name: 'Biotechnica', sector: 'biotech', listed: true },
+  { id: 'ARA', ticker: 'ARA', name: 'Arasaka', sector: 'security', listed: true },
+  { id: 'HID', ticker: 'HID', name: 'Hidden Holdings', sector: 'finance', listed: false },
+];
+
+let S;
+/** The dice Foundry would roll, by kind of die, in order. */
+let dice = {};
+let d10 = [];
+before(async () => {
+  const { CompanyRepository } = await import('../scripts/data/CompanyRepository.js');
+  CompanyRepository.all = ({ includeUnlisted = true } = {}) => MARKET.filter((c) => includeUnlisted || c.listed);
+  CompanyRepository.get = (id) => MARKET.find((c) => c.id === id) ?? null;
+  const { SkillAdapter } = await import('../scripts/services/SkillAdapter.js');
+  SkillAdapter.rollOne = async () => ({ value: d10.shift() ?? 6, roll: null });
+  const { EmployerService } = await import('../scripts/services/EmployerService.js');
+  EmployerService._dice = async (n, faces) => Array.from({ length: n }, () => dice[faces].shift());
+  S = {
+    SkillAdapter,
+    EmployerService,
+    BusinessClient: (await import('../scripts/services/BusinessClient.js')).BusinessClient,
+    BusinessService: (await import('../scripts/services/BusinessService.js')).BusinessService,
+    EmployerRepository: (await import('../scripts/data/EmployerRepository.js')).EmployerRepository,
+    jobBoardRows: (await import('../scripts/ui/applyJob.js')).jobBoardRows,
+    gmContext: (await import('../scripts/ui/GMConsole/tabs/jobMarket.js')).context,
+  };
+});
+
+const receipt = (actor) => actor.getFlag('night-city-investments', 'businessReceipts')?.[0]?.results.at(-1);
+const paramedic = { kind: 'skill', skill: 'Paramedic', stat: 'tech' };
+
+test('the Job Market tab has Roll for job openings', () => {
+  const tab = render('templates/gm/console/jobMarket.hbs', S.gmContext());
+  assert.match(tab, /data-action="businessCorpRollOpenings"/);
+  assert.match(text(tab), /Roll for job openings/);
+});
+
+test('the GM rolls for job openings: they go on the board, and the GMs get a whispered card', async () => {
+  // Arasaka already hires a guard; the roll leaves it be.
+  assert.equal((await S.EmployerService.create({ companyId: 'ARA', archetype: 'security', roles: { security: { count: 1, wage: 400, level: 'intermediate' } } })).ok, true);
+  chats.length = 0;
+  // A 6 for companies, but only two are listed; a 2 and a 1 on the d4s; every level a 6.
+  dice = { 6: [6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6, 6], 4: [2, 1, 4, 4, 4, 4] };
+  // The first company and post each time, so Biotechnica gets two and its floor is one.
+  const random = Math.random;
+  Math.random = () => 0;
+  let done;
+  try {
+    done = await S.EmployerService.rollOpenings();
+  } finally {
+    Math.random = random;
+  }
+  assert.equal(done.ok, true, done.reason);
+
+  const employers = S.EmployerRepository.all();
+  assert.deepEqual(employers.map((e) => e.companyId).sort(), ['ARA', 'BIO'], 'no employer for an unlisted company');
+  const bio = employers.find((e) => e.companyId === 'BIO');
+  const ara = employers.find((e) => e.companyId === 'ARA');
+  assert.equal(bio.rolled, true);
+  assert.equal(bio.archetype, 'clinic', 'biotech is a clinic');
+  assert.equal(ara.rolled, undefined, 'the GM\'s own employer');
+  assert.deepEqual(ara.roles.security, { count: 1, wage: 400, level: 'intermediate', dv: 17 }, 'its role is untouched');
+  const rolled = employers.flatMap((e) => Object.values(e.roles).filter((r) => r.rolled));
+  assert.equal(rolled.length, 3, 'a 2 and a 1');
+  assert.equal(rolled.every((r) => r.level === 'senior' && r.dv === 21 && r.wage === 225), true, '90% of about 252, on the lowest draw');
+
+  const [card] = chats;
+  assert.deepEqual(card.whisper, ['gm1'], 'whispered to the GMs');
+  const shown = text(card.content);
+  assert.match(shown, /Roll for job openings/);
+  assert.match(shown, /d6: 6/, 'the company die');
+  assert.match(shown, /Biotechnica \(BIO\)/);
+  assert.match(shown, /Arasaka \(ARA\)/);
+  assert.equal(shown.match(/Senior /g)?.length, 3, 'every opening');
+  assert.match(shown, /DV 21/, 'the GM sees the DV');
+
+  const board = text(render('templates/terminal/market.hbs', { isJobs: true, jobBoard: S.jobBoardRows(nova) }));
+  assert.equal(board.match(/Senior [A-Za-z]+ &middot; about \d+ eb a week/g)?.length, 3, 'the openings on the Jobs tab, with level and pay');
+  assert.match(board, /Intermediate Security &middot; about 400 eb a week/, 'beside the GM\'s own');
+});
+
+test('Nova applies to a rolled Senior opening and is checked against DV 21', async () => {
+  const bio = S.EmployerRepository.all().find((e) => e.companyId === 'BIO');
+  const post = 'floor';
+  assert.equal(bio.roles.floor.level, 'senior');
+  d10 = [8];
+  const { messageId } = await S.SkillAdapter.leverCheck(nova, { dv: bio.roles.floor.dv, title: 'Test', use: paramedic, levers: {} });
+  await S.BusinessClient.submit(nova, 'jobApply', { companyId: bio.id, post, use: paramedic, rollId: messageId });
+  await S.BusinessService.processActor(nova);
+  assert.equal(receipt(nova).ok, true, receipt(nova).reason);
+  const after = S.EmployerRepository.get(bio.id);
+  assert.equal(after.applications.length, 0, 'Paramedic 12 and an 8 is 20, short of 21: refused at once');
+  assert.equal(after.jobTries[nova.id] != null, true);
+});
+
+test('with no listed company to roll for, the GM is told so and nothing changes', async () => {
+  const saved = MARKET.splice(0);
+  try {
+    chats.length = 0;
+    dice = { 6: [3], 4: [1, 1, 1] };
+    const done = await S.EmployerService.rollOpenings();
+    assert.equal(done.reason, 'no-openings');
+    assert.equal(chats.length, 0);
+  } finally {
+    MARKET.push(...saved);
+  }
+});
