@@ -261,6 +261,14 @@ test('a wage is the level\'s going rate, up to 10% either way, to the nearest 5 
   assert.deepEqual(wages(0), [115, 150, 225], '90% of about 126, 168 and 252');
   assert.deepEqual(wages(0.5), [125, 170, 250], 'the going rate');
   assert.deepEqual(wages(0.9999), [140, 185, 275], '110%');
+  // Every draw: a multiple of 5 eb within 10% of 126, 168 and 252, give or take the 2.5 eb of rounding to it.
+  for (let r = 0; r < 1; r += 0.01) {
+    wages(r).forEach((wage, i) => {
+      const rate = [126, 168, 252][i];
+      assert.equal(wage % 5, 0, `${wage} eb`);
+      assert.ok(wage >= rate * 0.9 - 2.5 && wage <= rate * 1.1 + 2.5, `${wage} eb against ${rate}`);
+    });
+  }
 });
 
 test('a new employer\'s kind comes from the company\'s sector', () => {
@@ -281,16 +289,19 @@ test('a company that already hires keeps its roles and gets openings only on pos
   const ara = arasaka();
   const out = plan({ dice: dice(1, [4], [[6, 6, 6, 6]]), companies: [listed('ARA', 'tech')], employers: [ara] });
   assert.deepEqual(out.create, [], 'no second employer');
-  const [added] = out.add;
-  assert.equal(added.employerId, 'emp_ara');
-  assert.equal(Object.keys(added.roles).length, 4);
-  assert.equal(Object.keys(added.roles).some((post) => post === 'security' || post === 'sales'), false, 'not its own posts');
-  assert.equal(Object.values(added.roles).every((r) => r.level === 'senior' && r.rolled), true);
+  const posts = out.picks[0].openings.map((o) => o.post);
+  assert.equal(posts.length, 4);
+  assert.equal(posts.some((post) => post === 'security' || post === 'sales'), false, 'not its own posts');
+  const [touched] = out.update;
+  assert.equal(touched.employerId, 'emp_ara');
+  assert.deepEqual(Object.keys(touched.roles).sort(), ['sales', 'security', ...posts].sort(), 'its roles as they end up');
+  assert.deepEqual([touched.roles.security, touched.roles.sales], [ara.roles.security, ara.roles.sales], 'its own as they were');
+  assert.equal(posts.every((post) => touched.roles[post].level === 'senior' && touched.roles[post].rolled), true);
   assert.equal(out.picks[0].name, 'Arasaka', 'by the employer\'s name');
   // Only three posts left: three openings, whatever the d4.
   updateEmployer(ara, { roles: { ...ara.roles, floor: { count: 1, wage: 100 }, manager: { count: 1, wage: 100 } } });
   const fewer = plan({ dice: dice(1, [4], [[1, 2, 3, 4]]), companies: [listed('ARA', 'tech')], employers: [ara] });
-  assert.equal(Object.keys(fewer.add[0].roles).length, 3);
+  assert.equal(fewer.picks[0].openings.length, 3);
   assert.deepEqual(fewer.picks[0].openings.map((o) => o.d6), [1, 2, 3], 'the level d6s it used');
 });
 
@@ -299,7 +310,7 @@ test('a company whose employer isn\'t hiring, or has every post, isn\'t picked',
   updateEmployer(shut, { open: false });
   const full = arasaka({ id: 'emp_mil', companyId: 'MIL', roles: Object.fromEntries(P.npc.corp.posts.map((post) => [post, { count: 1, wage: 100 }])) });
   const out = plan({ dice: dice(3), companies: MARKET.slice(0, 3), employers: [shut, full] });
-  assert.deepEqual([...out.create.map((c) => c.companyId), ...out.add.map((a) => a.employerId)], ['BIO']);
+  assert.deepEqual([...out.create.map((c) => c.companyId), ...out.update.map((u) => u.employerId)], ['BIO']);
 });
 
 test('a new employer from a roll is marked as made by one, and reads back the same', () => {
@@ -328,6 +339,7 @@ test('rolling again removes the rolled openings nobody holds, and keeps filled o
   const out = plan({ dice: dice(0), companies: [listed('ARA', 'security')], employers: [rolledArasaka()] });
   assert.deepEqual(out.removeRoles, [{ employerId: 'emp_ara', posts: ['bookkeeper'] }]);
   assert.deepEqual(out.removeEmployers, []);
+  assert.deepEqual(out.update.map((u) => [u.employerId, Object.keys(u.roles).sort()]), [['emp_ara', ['floor', 'manager', 'sales', 'security']]], 'its roles once cleared');
 });
 
 test('rolling again removes a rolled employer left with no roles and no staff, and keeps one with someone in it', () => {
@@ -348,10 +360,12 @@ test('the posts and companies a refresh frees can be rolled again in the same ro
   const out = plan({ dice: dice(2, [4, 1], [[6, 6, 6, 6], [6]]), companies: [listed('ARA', 'security'), listed('BIO', 'biotech')], employers: [full, bio] });
   assert.deepEqual(out.removeEmployers, ['emp_bio']);
   assert.equal(out.removeRoles[0].posts.length, 6, 'every rolled post at Arasaka');
-  const [added] = out.add;
-  assert.equal(added.employerId, 'emp_ara');
-  assert.equal(Object.keys(added.roles).length, 4, 'on posts it had rolled before');
-  assert.equal('security' in added.roles, false, 'never the GM\'s own');
+  const [touched] = out.update;
+  assert.equal(touched.employerId, 'emp_ara');
+  const posts = out.picks.find((pick) => pick.companyId === 'ARA').openings.map((o) => o.post);
+  assert.equal(posts.length, 4, 'on posts it had rolled before');
+  assert.equal(posts.includes('security'), false, 'never the GM\'s own');
+  assert.deepEqual(Object.keys(touched.roles).sort(), ['security', ...posts].sort(), 'the old rolled openings gone, the new ones in');
   assert.deepEqual(out.create.map((c) => [c.companyId, c.archetype, c.rolled]), [['BIO', 'clinic', true]], 'a new employer for Biotechnica');
 });
 
@@ -359,7 +373,7 @@ test('an employer the GM has stopped hiring at is left as it is', () => {
   const e = rolledArasaka();
   updateEmployer(e, { open: false });
   const out = plan({ dice: dice(1), companies: [listed('ARA', 'security')], employers: [e] });
-  assert.deepEqual([out.removeRoles, out.removeEmployers, out.add, out.create], [[], [], [], []]);
+  assert.deepEqual([out.removeRoles, out.removeEmployers, out.update, out.create], [[], [], [], []]);
 });
 
 test('a rolled employer the GM has stopped hiring at stays, even with no roles left and no one in it', () => {

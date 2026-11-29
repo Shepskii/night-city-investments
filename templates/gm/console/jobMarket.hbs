@@ -12,9 +12,7 @@
   </div>
   <p class="nci-hint">{{localize "NCI.GMBusiness.Corp.KindHint"}}</p>
   {{#with form}}
-      <table class="nci-market nci-corp-roles"><thead><tr><th>{{localize "NCI.GMBusiness.Corp.Post"}}</th><th>{{localize "NCI.GMBusiness.Corp.Count"}}</th><th>{{localize "NCI.GMBusiness.Corp.Wage"}}</th><th>{{localize "NCI.GMBusiness.Corp.Level"}}</th><th>{{localize "NCI.GMBusiness.Corp.Dv"}}</th></tr></thead><tbody>
-        {{#each roles}}<tr><td>{{label}}</td><td><input type="number" name="corpCount_{{post}}" min="0" max="20" step="1" value="{{count}}"></td><td><input type="number" name="corpWage_{{post}}" min="0" step="10" value="{{wage}}"></td><td><select name="corpLevel_{{post}}">{{#each levels}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></td><td><input type="number" name="corpRoleDv_{{post}}" min="9" max="30" step="1" value="{{dv}}"></td></tr>{{/each}}
-      </tbody></table>
+      {{> "modules/night-city-investments/templates/gm/console/corp-roles.hbs"}}
   {{/with}}
   <div class="nci-actions"><button type="button" data-action="businessCorpCreate"><i class="fas fa-briefcase"></i> {{localize "NCI.GMBusiness.Corp.Create"}}</button></div>
   {{else}}<p class="nci-empty">{{localize "NCI.GMBusiness.Corp.NoCompanies"}}</p>{{/if}}
@@ -43,9 +41,7 @@
         <label>{{localize "NCI.GMBusiness.Corp.Location"}}<input type="text" name="corpLocation" maxlength="80" value="{{location}}"></label>
         <label class="nci-inline"><input type="checkbox" name="corpOpen" {{#if open}}checked{{/if}}> {{localize "NCI.GMBusiness.Corp.Hiring"}}</label>
       </div>
-      <table class="nci-market nci-corp-roles"><thead><tr><th>{{localize "NCI.GMBusiness.Corp.Post"}}</th><th>{{localize "NCI.GMBusiness.Corp.Count"}}</th><th>{{localize "NCI.GMBusiness.Corp.Wage"}}</th><th>{{localize "NCI.GMBusiness.Corp.Level"}}</th><th>{{localize "NCI.GMBusiness.Corp.Dv"}}</th></tr></thead><tbody>
-        {{#each roles}}<tr><td>{{label}}</td><td><input type="number" name="corpCount_{{post}}" min="0" max="20" step="1" value="{{count}}"></td><td><input type="number" name="corpWage_{{post}}" min="0" step="10" value="{{wage}}"></td><td><select name="corpLevel_{{post}}">{{#each levels}}<option value="{{value}}" {{#if selected}}selected{{/if}}>{{label}}</option>{{/each}}</select></td><td><input type="number" name="corpRoleDv_{{post}}" min="9" max="30" step="1" value="{{dv}}"></td></tr>{{/each}}
-      </tbody></table>
+      {{> "modules/night-city-investments/templates/gm/console/corp-roles.hbs"}}
       <div class="nci-actions">
         <button type="button" data-action="businessCorpSave" data-id="{{id}}"><i class="fas fa-floppy-disk"></i> {{localize "NCI.GMBusiness.Corp.Save"}}</button>
         <button type="button" data-action="businessCorpRemove" data-id="{{id}}"><i class="fas fa-trash"></i> {{localize "NCI.GMBusiness.Corp.Remove"}}</button>

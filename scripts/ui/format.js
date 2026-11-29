@@ -3,7 +3,18 @@
  * @file scripts/ui/format.js
  */
 
-export { L } from '../utils/helpers.js';
+import { L } from '../utils/helpers.js';
+
+export { L };
+
+/** A role's level as players read it: "Senior". */
+export const levelName = (level) => L(`NCI.Jobs.Level.${level}`);
+
+/**
+ * A roll window's hint, `NCI.Jobs.<key>`: the one naming the role's level when it has one (a market company's
+ * role), "A roll to get this Senior job", or else the plain one.
+ */
+export const levelHint = (key, level) => (level ? L(`NCI.Jobs.${key}Level`, { level: levelName(level) }) : L(`NCI.Jobs.${key}`));
 
 export const money = (n) => Number(n).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 

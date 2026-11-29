@@ -9,7 +9,7 @@ import { BUSINESS_DEFAULTS, bossBand, postRate, standingOf } from '../../../engi
 import { EmployerService } from '../../../services/EmployerService.js';
 import { CompanyRepository } from '../../../data/CompanyRepository.js';
 import { archetypeOptions } from '../../Business/context.js';
-import { L, whole } from '../../format.js';
+import { L, levelName, whole } from '../../format.js';
 import { confirm } from '../shared.js';
 import { actorLink } from '../../actorLink.js';
 
@@ -101,7 +101,7 @@ const corpRoles = (roles = null) => BUSINESS_DEFAULTS.npc.corp.posts.map((post) 
     label: L(`NCI.Staff.Post.${post}`),
     count: roles?.[post]?.count ?? 0,
     wage: roles?.[post]?.wage ?? postRate(post, BUSINESS_DEFAULTS.npc.jobs.guideBase, 2),
-    levels: Object.keys(levels).map((value) => ({ value, label: L(`NCI.Jobs.Level.${value}`), selected: value === level })),
+    levels: Object.keys(levels).map((value) => ({ value, label: levelName(value), selected: value === level })),
     dv: roles?.[post]?.dv ?? levels[level].dv,
   };
 });

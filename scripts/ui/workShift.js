@@ -8,7 +8,7 @@
 import { MAX_LUCK_PER_ROLL } from '../engine/index.js';
 import { BusinessClient, jobsOf } from '../services/BusinessClient.js';
 import { SkillAdapter } from '../services/SkillAdapter.js';
-import { L } from './format.js';
+import { L, levelHint } from './format.js';
 
 export async function workShift(actor, businessId) {
   const jobs = jobsOf(actor);
@@ -19,7 +19,7 @@ export async function workShift(actor, businessId) {
   const luckMax = Math.min(MAX_LUCK_PER_ROLL, SkillAdapter.luck(actor));
   const title = L('NCI.Jobs.ShiftTitle', { name: job.businessName });
   // No DV: a market company's role names its level, and the GM's side checks the roll against the true DV.
-  const hint = level ? L('NCI.Jobs.WorkHintLevel', { level: L(`NCI.Jobs.Level.${level}`) }) : L('NCI.Jobs.WorkHint');
+  const hint = levelHint('WorkHint', level);
   const picked = await foundry.applications.api.DialogV2.prompt({
     window: { title },
     position: { width: 420 },

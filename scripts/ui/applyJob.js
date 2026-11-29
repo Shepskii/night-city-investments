@@ -9,7 +9,7 @@ import { BUSINESS_DEFAULTS, MAX_LUCK_PER_ROLL } from '../engine/index.js';
 import { MODULE_ID, SETTINGS } from '../utils/constants.js';
 import { BusinessClient, jobsOf } from '../services/BusinessClient.js';
 import { SkillAdapter } from '../services/SkillAdapter.js';
-import { L, whole } from './format.js';
+import { L, levelHint, levelName, whole } from './format.js';
 
 const board = () => game.settings.get(MODULE_ID, SETTINGS.JOB_BOARD) ?? { companies: [], tried: {}, waiting: {} };
 
@@ -38,7 +38,7 @@ export function jobBoardRows(actor) {
       post: r.post,
       postName: L(`NCI.Staff.Post.${r.post}`),
       // A market company's role has a level: "Senior Security".
-      roleName: r.level ? L('NCI.Jobs.LevelPost', { level: L(`NCI.Jobs.Level.${r.level}`), post: L(`NCI.Staff.Post.${r.post}`) }) : L(`NCI.Staff.Post.${r.post}`),
+      roleName: r.level ? L('NCI.Jobs.LevelPost', { level: levelName(r.level), post: L(`NCI.Staff.Post.${r.post}`) }) : L(`NCI.Staff.Post.${r.post}`),
       wage: whole(r.wage),
       blocked: reason ? L(`NCI.Business.Reason.${reason}`) : '',
     };
@@ -55,7 +55,7 @@ export async function applyJob(actor, businessId, post) {
   const luckMax = Math.min(MAX_LUCK_PER_ROLL, SkillAdapter.luck(actor));
   const title = L('NCI.Jobs.Title', { post: L(`NCI.Staff.Post.${post}`), name: company.name });
   // No DV: a market company's role names its level, and the GM's side checks the roll against the true DV.
-  const hint = role.level ? L('NCI.Jobs.ApplyHintLevel', { level: L(`NCI.Jobs.Level.${role.level}`) }) : L('NCI.Jobs.ApplyHint');
+  const hint = levelHint('ApplyHint', role.level);
   const picked = await foundry.applications.api.DialogV2.prompt({
     window: { title },
     position: { width: 420 },

@@ -300,12 +300,12 @@ function rollable(companies, employers, p) {
 
 /**
  * What rolling again clears first: the rolled openings no one is in (working or offered) and no application is waiting
- * on, then the rolled employers left with no roles and no staff. The GM's own roles, and employers the GM has stopped
- * hiring at, stay as they are.
+ * on, then the rolled employers left with no roles, no staff and no application waiting. The GM's own roles, and
+ * employers the GM has stopped hiring at, stay as they are.
  * @returns {{employers: object[], removeRoles: {employerId: string, posts: string[]}[], removeEmployers: string[]}} the
  *          employers as they are once cleared, which the roll picks from, and what to remove
  */
-function refresh(employers) {
+function staleOpenings(employers) {
   const out = { employers: [], removeRoles: [], removeEmployers: [] };
   for (const e of employers) {
     const posts = e.open ? Object.entries(e.roles).filter(([post, r]) => r.rolled && !taken(e, post) && !e.applications.some((a) => a.post === post)).map(([post]) => post) : [];
@@ -321,24 +321,26 @@ function refresh(employers) {
 }
 
 /** How many companies a roll could pick, once the board is cleared: the most d4s it can use. */
-export const rollableCompanies = (companies, employers, p = BUSINESS_DEFAULTS) => rollable(companies, refresh(employers).employers, p).length;
+export const rollableCompanies = (companies, employers, p = BUSINESS_DEFAULTS) => rollable(companies, staleOpenings(employers).employers, p).length;
 
 /**
  * The GM's Roll for job openings, worked out from the dice. It first clears the rolled openings no one has taken up
- * (see `refresh`), so their posts and companies can be picked again. Then `dice.companies` (a d6) picks that many listed
- * companies at random, each once (all of them if there are fewer); the nth picked gets `dice.openings[n]` (a d4)
- * openings on different posts, as many as it has free, and each opening's level is its d6 in `dice.levels[n]`.
+ * (see `staleOpenings`), so their posts and companies can be picked again. Then `dice.companies` (a d6) picks that
+ * many listed companies at random, each once (all of them if there are fewer); the nth picked gets `dice.openings[n]`
+ * (a d4) openings on different posts, as many as it has free, and each opening's level is its d6 in `dice.levels[n]`.
  * `random` picks the companies and posts and varies the wages. Pure: the caller saves what it returns.
- * @returns {{removeRoles: object[], removeEmployers: string[], create: object[], add: object[], d6: number, picks: object[]}}
- *          the rolled roles (posts by employer) and rolled employers to remove, which come first; the employers to
- *          create and the roles to add to employers that already hire; and for the GM's card, the company die and each
- *          company picked, with its d4 and its openings (post, level d6, level, DV and wage)
+ * @returns {{removeEmployers: string[], update: {employerId: string, roles: object}[], create: object[], removeRoles: object[], d6: number, picks: object[]}}
+ *          the rolled employers to remove, which come first; each other employer the roll changes, with its roles as
+ *          they end up (its stale openings gone, its new ones in); the employers to create; the stale openings taken
+ *          out (posts by employer); and for the GM's card, the company die and each company picked, with its d4 and its
+ *          openings (post, level d6, level, DV and wage)
  */
 export function planJobOpenings({ dice, companies, employers, random = Math.random }, p = BUSINESS_DEFAULTS) {
   const c = p.npc.corp;
-  const { employers: kept, removeRoles, removeEmployers } = refresh(employers);
+  const { employers: kept, removeRoles, removeEmployers } = staleOpenings(employers);
+  const finalRoles = new Map(removeRoles.map(({ employerId }) => [employerId, kept.find((e) => e.id === employerId).roles]));
   const pool = rollable(companies, kept, p);
-  const plan = { removeRoles, removeEmployers, create: [], add: [], d6: dice.companies, picks: [] };
+  const plan = { removeEmployers, update: [], create: [], removeRoles, d6: dice.companies, picks: [] };
   for (let n = 0; n < dice.companies && pool.length; n++) {
     const { company, employer, archetype, posts } = draw(pool, random);
     const name = employer?.name ?? company.name;
@@ -346,14 +348,15 @@ export function planJobOpenings({ dice, companies, employers, random = Math.rand
     const roles = {};
     const openings = (dice.levels[n] ?? []).slice(0, Math.min(dice.openings[n] ?? 0, posts.length)).map((d6) => {
       const post = draw(posts, random);
-      const level = c.levelOdds.find(([upTo]) => d6 <= upTo)?.[1] ?? c.level;
+      const [, level] = c.levelOdds.find(([upTo]) => d6 <= upTo);
       const wage = rolledWage(post, level, random, p);
       roles[post] = { count: 1, wage, level, dv: c.levels[level].dv, rolled: true };
       return { post, d6, level, dv: c.levels[level].dv, wage };
     });
     plan.picks.push({ companyId: company.id, name, ticker, d4: dice.openings[n] ?? 0, openings });
-    if (employer) plan.add.push({ employerId: employer.id, roles });
+    if (employer) finalRoles.set(employer.id, { ...employer.roles, ...roles });
     else plan.create.push({ companyId: company.id, name, ticker, archetype, roles, rolled: true });
   }
+  plan.update = [...finalRoles].map(([employerId, roles]) => ({ employerId, roles }));
   return plan;
 }

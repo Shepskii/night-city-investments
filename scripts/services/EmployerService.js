@@ -16,7 +16,7 @@ import { isCharacter, log } from '../utils/helpers.js';
 import { escapeHtml } from '../utils/text.js';
 import { CompanyRepository } from '../data/CompanyRepository.js';
 import { EmployerRepository } from '../data/EmployerRepository.js';
-import { L } from '../ui/format.js';
+import { L, levelName } from '../ui/format.js';
 import { jobsOf } from './BusinessClient.js';
 import { ContactService } from './ContactService.js';
 import { BusinessService } from './BusinessService.js';
@@ -100,23 +100,20 @@ export const EmployerService = {
       const plan = planJobOpenings({ dice: { companies: count, openings, levels }, companies, employers });
       // The new employers first: one refused leaves its company's openings off the board, the card and the count.
       const created = plan.create.map((draft) => createEmployer({ ...draft, id: `${EMPLOYER_PREFIX}${foundry.utils.randomID(12)}`, day: day() }));
-      const refused = new Set(plan.create.filter((draft, i) => !created[i].ok).map((draft) => draft.companyId));
+      const refused = new Set(plan.create.filter((_, i) => !created[i].ok).map((draft) => draft.companyId));
       plan.picks = plan.picks.filter((pick) => !refused.has(pick.companyId));
-      const made = plan.picks.reduce((n, pick) => n + pick.openings.length, 0);
-      if (!made) return { ok: false, reason: 'no-openings' };
+      const openingCount = plan.picks.reduce((n, pick) => n + pick.openings.length, 0);
+      if (!openingCount) return { ok: false, reason: 'no-openings' };
       // Rolling again: the rolled openings no one took up make way first, then the new ones go in.
       for (const id of plan.removeEmployers) await this._drop(id);
-      const gone = Object.fromEntries(plan.removeRoles.map((r) => [r.employerId, r.posts]));
-      const added = Object.fromEntries(plan.add.map((a) => [a.employerId, a.roles]));
-      for (const id of new Set([...Object.keys(gone), ...Object.keys(added)])) {
-        const e = EmployerRepository.get(id);
-        const kept = Object.fromEntries(Object.entries(e.roles).filter(([post]) => !gone[id]?.includes(post)));
-        updateEmployer(e, { roles: { ...kept, ...added[id] } });
+      for (const { employerId, roles } of plan.update) {
+        const e = EmployerRepository.get(employerId);
+        updateEmployer(e, { roles });
         await this._commit(e);
       }
       for (const done of created) if (done.ok) await this._commit(done.employer);
       await this._openingsCard(plan);
-      return { ok: true, openings: made };
+      return { ok: true, openings: openingCount };
     });
   },
 
@@ -147,7 +144,7 @@ export const EmployerService = {
     if (!whisper.length) return null;
     const t = (key, data) => escapeHtml(L(`NCI.GMBusiness.Corp.RollCard.${key}`, data));
     const picks = plan.picks.filter((pick) => pick.openings.length).map((pick) => {
-      const items = pick.openings.map((o) => `<li>${t('Opening', { level: L(`NCI.Jobs.Level.${o.level}`), post: L(`NCI.Staff.Post.${o.post}`), d6: o.d6, dv: o.dv, wage: o.wage })}</li>`);
+      const items = pick.openings.map((o) => `<li>${t('Opening', { level: levelName(o.level), post: L(`NCI.Staff.Post.${o.post}`), d6: o.d6, dv: o.dv, wage: o.wage })}</li>`);
       return `<p><strong>${t('Company', { name: pick.name, ticker: pick.ticker, d4: pick.d4 })}</strong></p><ul>${items.join('')}</ul>`;
     });
     return ChatMessage.create({
